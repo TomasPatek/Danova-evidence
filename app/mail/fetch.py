@@ -15,6 +15,7 @@ import email
 import hashlib
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from email import policy
@@ -25,6 +26,7 @@ from app.banks import parser_for_email
 from app.banks.book import BankBook, BankError, MatchState
 from app.config import FirmaConfig, Settings
 from app.ingest.files import UploadError, detect
+from app.mail.dkim import DkimTemporaryError, signed_by
 from app.mail.imap import Mailbox, MailError
 from app.received import DocSource, ReceivedDocs
 from app.storage import Storage
@@ -35,6 +37,9 @@ log = logging.getLogger(__name__)
 STATE_FILE = "posta.json"
 MAX_SEEN = 5000
 MAX_UNKNOWN = 100
+
+# (raw message, domain) -> the message carries a valid DKIM signature of the domain.
+SenderCheck = Callable[[bytes, str], bool]
 
 
 @dataclass
@@ -58,10 +63,17 @@ class FetchResult:
 
 
 class MailProcessor:
-    def __init__(self, storage: Storage, firma: FirmaConfig, settings: Settings) -> None:
+    def __init__(
+        self,
+        storage: Storage,
+        firma: FirmaConfig,
+        settings: Settings,
+        verify_sender: SenderCheck | None = None,
+    ) -> None:
         self.storage = storage
         self.firma = firma
         self.settings = settings
+        self.verify_sender = verify_sender or signed_by
         self.state_path = storage.data_dir / STATE_FILE
 
     # -- state ---------------------------------------------------------------------
@@ -119,7 +131,15 @@ class MailProcessor:
                         if key in seen_set:
                             continue
                         try:
-                            handled = self._process(msg, result)
+                            handled = self._process(msg, raw.data, result)
+                        except DkimTemporaryError:
+                            # Not marked as seen: the next run tries the message again.
+                            log.warning("DKIM key lookup failed, message left for the next run")
+                            result.errors.append(
+                                f"Zpráva {raw.uid}: nepodařilo se ověřit podpis banky "
+                                "(DNS neodpovídá), zkusí se příště znovu."
+                            )
+                            continue
                         except Exception as exc:
                             log.warning("Mail processing failed: %s", type(exc).__name__)
                             result.errors.append(f"Zpráva {raw.uid}: {type(exc).__name__}")
@@ -186,9 +206,13 @@ class MailProcessor:
                 found.append(data)
         return found
 
-    def _process(self, msg: EmailMessage, result: FetchResult) -> bool:
+    def _process(self, msg: EmailMessage, raw: bytes, result: FetchResult) -> bool:
         parser = parser_for_email(msg)
         if parser is not None:
+            if not self.verify_sender(raw, parser.sender_domain):
+                # Forged or altered: left in the inbox and listed as an unknown mail.
+                log.warning("%s notification without a valid DKIM signature", parser.name)
+                return False
             movement = parser.parse_email(msg)
             if movement is None:
                 return False

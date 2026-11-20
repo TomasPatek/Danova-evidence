@@ -6,6 +6,15 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
 
 ## [Nevydáno]
 
+### Bezpečnost
+
+- Notifikace Air Bank stažené z pošty se zpracují jen s platným podpisem DKIM domény
+  `airbank.cz`. Dřív stačila adresa odesílatele, takže podvržený e-mail mohl označit fakturu
+  jako uhrazenou a zapsat do deníku příjem. Zpráva bez platného podpisu zůstane ve schránce
+  jako neznámý e-mail; při výpadku DNS se zkusí znovu při dalším stahování.
+- PDF z pošty nebo z nahrávání už nemůže vyčerpat paměť serveru: stránky se pro čtení QR
+  kódu, OCR a náhled vykreslují nejvýš do 25 milionů pixelů.
+
 ## [1.2.1] - 2026-11-15
 
 ### Opraveno

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date
 from decimal import Decimal
 from email.message import EmailMessage
@@ -15,14 +15,25 @@ from app.banks.book import BankBook
 from app.config import FirmaConfig, Settings
 from app.contacts import KONTAKTY_SCHEMA
 from app.invoices.service import DraftLine, InvoiceDraft, InvoiceService
+from app.mail.dkim import DkimTemporaryError, signed_by
 from app.mail.fetch import MailProcessor
 from app.mail.imap import MailError, RawMessage
 from app.mail.scheduler import start_scheduler
 from app.received import ReceivedDocs
 from app.storage import Storage
+from tests import dkim_helper
 
 AIRBANK = Path(__file__).parents[1] / "fixtures" / "airbank"
 DOKLADY = Path(__file__).parents[1] / "fixtures" / "doklady"
+
+
+def bank_mail(name: str) -> bytes:
+    """Sample notification signed like the bank does (test key)."""
+    return dkim_helper.sign((AIRBANK / name).read_bytes())
+
+
+def check_dkim(raw: bytes, domain: str) -> bool:
+    return signed_by(raw, domain, dkim_helper.dns)
 
 
 class FakeMailbox:
@@ -84,7 +95,7 @@ def storage(tmp_path: Path) -> Storage:
 @pytest.fixture
 def processor(storage: Storage, firma: FirmaConfig, tmp_path: Path) -> MailProcessor:
     settings = Settings(data_dir=storage.data_dir, config_dir=tmp_path / "config", secret_key="k")
-    return MailProcessor(storage, firma, settings)
+    return MailProcessor(storage, firma, settings, verify_sender=check_dkim)
 
 
 def other_mail(subject: str = "Pozvánka na veletrh") -> bytes:
@@ -127,7 +138,7 @@ def test_notification_is_imported_matched_and_moved(
         )
     )
     assert inv["cislo"] == "20260001"
-    box = FakeMailbox([(AIRBANK / "prichozi-uhrada.eml").read_bytes()])
+    box = FakeMailbox([bank_mail("prichozi-uhrada.eml")])
     result = processor.run(box)
     assert (result.notifications, result.matched, result.other) == (1, 1, 0)
     assert box.moved == {"Zpracováno": ["1"]}
@@ -137,9 +148,10 @@ def test_notification_is_imported_matched_and_moved(
 def test_all_samples_and_duplicates(
     processor: MailProcessor, storage: Storage, firma: FirmaConfig
 ) -> None:
-    samples = [p.read_bytes() for p in sorted(AIRBANK.glob("*.eml"))]
+    originals = [p.read_bytes() for p in sorted(AIRBANK.glob("*.eml"))]
+    samples = [dkim_helper.sign(data) for data in originals]
     # The same notification delivered twice (different Message-ID) is stored once.
-    duplicate = samples[0].replace(b"Message-ID: <n", b"Message-ID: <dup-n")
+    duplicate = dkim_helper.sign(originals[0].replace(b"Message-ID: <n", b"Message-ID: <dup-n"))
     result = processor.run(FakeMailbox([*samples, duplicate]))
     assert result.notifications == len(samples) + 1
     assert len(BankBook(storage, firma).all()) == len(samples)
@@ -164,7 +176,7 @@ def test_other_mail_stays_and_is_not_read_twice(processor: MailProcessor) -> Non
 
 def test_notification_for_other_account_stays(processor: MailProcessor, firma: FirmaConfig) -> None:
     firma.banka.ucet = "2000000018/3030"
-    box = FakeMailbox([(AIRBANK / "prichozi-uhrada.eml").read_bytes()])
+    box = FakeMailbox([bank_mail("prichozi-uhrada.eml")])
     result = processor.run(box)
     assert result.notifications == 0 and "jinému účtu" in result.errors[0]
     assert not box.moved
@@ -182,11 +194,11 @@ def test_one_broken_message_does_not_stop_the_run(
     calls = {"n": 0}
     original = processor._process
 
-    def flaky(msg, result):  # type: ignore[no-untyped-def]
+    def flaky(msg, raw, result):  # type: ignore[no-untyped-def]
         calls["n"] += 1
         if calls["n"] == 1:
             raise RuntimeError("boom")
-        return original(msg, result)
+        return original(msg, raw, result)
 
     monkeypatch.setattr(processor, "_process", flaky)
     box = FakeMailbox([other_mail("a"), doc_mail()])
@@ -284,3 +296,66 @@ def test_unknown_mail_is_listed_until_dismissed(processor: MailProcessor) -> Non
     processor.dismiss_unknown()
     assert processor.unknown() == []
     assert len(processor.state()["videne"]) == 3  # still remembered as seen
+
+
+def _issue_invoice(storage: Storage, firma: FirmaConfig) -> InvoiceService:
+    svc = InvoiceService(storage, firma)
+    svc.issue(
+        InvoiceDraft(
+            "K0001",
+            date(2026, 10, 1),
+            date(2026, 10, 15),
+            [DraftLine("Práce", Decimal("1"), "ks", Decimal("4100"))],
+        )
+    )
+    return svc
+
+
+@pytest.mark.parametrize(
+    "forged",
+    [
+        pytest.param(lambda: (AIRBANK / "prichozi-uhrada.eml").read_bytes(), id="unsigned"),
+        pytest.param(
+            lambda: dkim_helper.sign((AIRBANK / "prichozi-uhrada.eml").read_bytes(), "evil.cz"),
+            id="signed-by-other-domain",
+        ),
+        pytest.param(
+            lambda: bank_mail("prichozi-uhrada.eml").replace(b"o \xc4", b"o  \xc4"),
+            id="altered-after-signing",
+        ),
+    ],
+)
+def test_forged_notification_does_not_pay_an_invoice(
+    processor: MailProcessor, storage: Storage, firma: FirmaConfig, forged: Callable[[], bytes]
+) -> None:
+    svc = _issue_invoice(storage, firma)
+    box = FakeMailbox([forged()])
+    result = processor.run(box)
+    assert (result.notifications, result.other) == (0, 1)
+    assert box.moved == {} and set(box.inbox) == {"1"}
+    assert BankBook(storage, firma).all() == []
+    assert svc.get("20260001")["stav"] != "uhrazena"  # type: ignore[index]
+    assert [m["predmet"] for m in processor.unknown()] == [
+        "Zvýšení zůstatku na účtu Podnikatelský účet VZOR"
+    ]
+
+
+def test_dns_failure_leaves_notification_for_next_run(
+    storage: Storage, firma: FirmaConfig, tmp_path: Path
+) -> None:
+    settings = Settings(data_dir=storage.data_dir, config_dir=tmp_path / "config", secret_key="k")
+    calls = {"n": 0}
+
+    def flaky(raw: bytes, domain: str) -> bool:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise DkimTemporaryError("timeout")
+        return check_dkim(raw, domain)
+
+    processor = MailProcessor(storage, firma, settings, verify_sender=flaky)
+    box = FakeMailbox([bank_mail("prichozi-uhrada.eml")])
+    first = processor.run(box)
+    assert (first.notifications, first.other) == (0, 0) and len(first.errors) == 1
+    assert set(box.inbox) == {"1"} and processor.unknown() == []
+    second = processor.run(box)
+    assert second.notifications == 1 and box.moved == {"Zpracováno": ["1"]}

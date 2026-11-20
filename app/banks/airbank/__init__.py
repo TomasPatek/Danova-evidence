@@ -69,6 +69,7 @@ def _body(msg: EmailMessage) -> str:
 
 class AirBankParser:
     name = "Air Bank"
+    sender_domain = SENDER_DOMAIN
 
     def matches_email(self, msg: EmailMessage) -> bool:
         _, address = parseaddr(str(msg.get("From", "")))

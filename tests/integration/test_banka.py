@@ -10,7 +10,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.mail.dkim import signed_by
 from app.main import create_app
+from tests import dkim_helper
 from tests.conftest import FakeAres, FakeMailer, complete_wizard, get_csrf
 from tests.integration.test_fakturace import issue, new_contact
 from tests.unit.test_mail_fetch import FakeMailbox, doc_mail, other_mail
@@ -152,10 +154,15 @@ def test_mail_page_without_configuration(ready: TestClient) -> None:
     assert "není nastavené" in page and "IMAP_" in page
 
 
-def test_manual_fetch(mail_client: TestClient, mailbox: FakeMailbox) -> None:
-    mailbox.inbox.update(
-        {"1": (AIRBANK / "platba-cvakem.eml").read_bytes(), "2": doc_mail(), "3": other_mail()}
+def test_manual_fetch(
+    mail_client: TestClient, mailbox: FakeMailbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The bank's DKIM key is the test key; the signature itself is checked for real.
+    monkeypatch.setattr(
+        "app.mail.fetch.signed_by", lambda raw, domain: signed_by(raw, domain, dkim_helper.dns)
     )
+    notification = dkim_helper.sign((AIRBANK / "platba-cvakem.eml").read_bytes())
+    mailbox.inbox.update({"1": notification, "2": doc_mail(), "3": other_mail()})
     page = mail_client.get("/posta").text
     assert "imap.example.cz" in page and "Pošta se zatím nestahovala" in page
     resp = mail_client.post("/posta/stahnout", data={"csrf_token": token(mail_client)})

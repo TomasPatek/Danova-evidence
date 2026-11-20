@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from types import TracebackType
 from typing import Protocol
 
-from imap_tools import BaseMailBox, MailBox, MailBoxStartTls, MailBoxUnencrypted
+from imap_tools import BaseMailBox, MailBox, MailBoxStartTls, MailBoxUnencrypted, MailMessage
 
 from app.config import Settings
 
@@ -18,6 +18,14 @@ from app.config import Settings
 class RawMessage:
     uid: str
     data: bytes
+
+
+class _RawMailMessage(MailMessage):
+    """Keeps the message bytes exactly as fetched; re-serialising could break DKIM."""
+
+    def __init__(self, fetch_data: list[object]) -> None:
+        super().__init__(fetch_data)
+        self.raw_data: bytes = self._get_message_data_parts(fetch_data)[0]
 
 
 class Mailbox(Protocol):
@@ -76,6 +84,7 @@ class ImapMailbox:
             box.login(s.imap_user, s.imap_password, initial_folder="INBOX")
         except Exception as exc:
             raise MailError(f"Připojení ke schránce selhalo ({type(exc).__name__}).") from exc
+        box.email_message_class = _RawMailMessage
         self._box = box
         if not box.folder.exists(s.imap_done_folder):
             box.folder.create(s.imap_done_folder)
@@ -96,8 +105,8 @@ class ImapMailbox:
     def messages(self) -> Iterator[RawMessage]:
         assert self._box is not None  # noqa: S101 - only used inside "with"
         for msg in self._box.fetch("ALL", mark_seen=False, bulk=20):
-            if msg.uid:
-                yield RawMessage(uid=msg.uid, data=msg.obj.as_bytes())
+            if msg.uid and isinstance(msg, _RawMailMessage):
+                yield RawMessage(uid=msg.uid, data=msg.raw_data)
 
     def move(self, uid: str, folder: str) -> None:
         assert self._box is not None  # noqa: S101

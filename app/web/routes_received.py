@@ -21,6 +21,7 @@ from app.config import FirmaConfig
 from app.contacts import KONTAKTY_SCHEMA
 from app.ingest.files import ACCEPT, UploadError
 from app.ingest.own_invoice import Customer
+from app.ingest.pdfrender import render_page
 from app.invoices.service import DraftLine, InvoiceDraft
 from app.jobs import ZAKAZKY_SCHEMA
 from app.journal import Journal, PaymentMethod
@@ -539,13 +540,13 @@ def doc_preview(request: Request, doc_id: str, strana: int = 1) -> Response:
             try:
                 if not 1 <= strana <= len(pdf):
                     raise HTTPException(404, "Strana neexistuje.")
-                image = pdf[strana - 1].render(scale=PREVIEW_SCALE).to_pil()
+                image = render_page(pdf[strana - 1], PREVIEW_SCALE)
             finally:
                 pdf.close()
         else:
             image = ImageOps.exif_transpose(Image.open(path))
             image.thumbnail((1400, 1400))
-    except (pdfium.PdfiumError, OSError, Image.DecompressionBombError) as exc:
+    except (pdfium.PdfiumError, OSError, ValueError, Image.DecompressionBombError) as exc:
         raise HTTPException(404, "Náhled se nepodařilo vytvořit.") from exc
     buf = io.BytesIO()
     image.convert("RGB").save(buf, format="PNG")

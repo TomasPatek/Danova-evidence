@@ -11,9 +11,11 @@ from imap_tools import MailBoxUnencrypted
 
 from app.banks.book import BankBook
 from app.config import FirmaConfig, Settings
+from app.mail.dkim import signed_by
 from app.mail.fetch import MailProcessor
 from app.mail.imap import ImapMailbox
 from app.storage import Storage
+from tests import dkim_helper
 from tests.unit.test_mail_fetch import doc_mail, other_mail
 
 HOST = os.environ.get("GREENMAIL_HOST", "")
@@ -29,7 +31,8 @@ def deliver(data: bytes) -> None:
 
 def test_fetch_classifies_and_moves(tmp_path: Path) -> None:
     for data in (
-        (AIRBANK / "prichozi-uhrada.eml").read_bytes(),
+        # Signed before delivery: the check runs on the bytes exactly as IMAP returns them.
+        dkim_helper.sign((AIRBANK / "prichozi-uhrada.eml").read_bytes()),
         doc_mail(),
         other_mail("Greenmail"),
     ):
@@ -47,7 +50,12 @@ def test_fetch_classifies_and_moves(tmp_path: Path) -> None:
     firma = FirmaConfig()
     firma.banka.ucet = "1000000005/3030"
     storage = Storage(settings.data_dir)
-    processor = MailProcessor(storage, firma, settings)
+    processor = MailProcessor(
+        storage,
+        firma,
+        settings,
+        verify_sender=lambda raw, domain: signed_by(raw, domain, dkim_helper.dns),
+    )
 
     result = processor.run(ImapMailbox(settings))
     assert (result.notifications, result.documents, result.other) == (1, 1, 1), result.errors

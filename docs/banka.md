@@ -22,7 +22,9 @@ peněžního deníku s kódem transakce jako číslem dokladu.
 
 1. Stahování běží samo. Stránka *Banka → Pošta* ukazuje poslední běh a tlačítko *Stáhnout teď*.
 2. Zprávy se třídí takto:
-   - **notifikace banky** → bankovní pohyb v *Bance*, přesun do složky *Zpracováno*,
+   - **notifikace banky** → bankovní pohyb v *Bance*, přesun do složky *Zpracováno*.
+     Aplikace ověří elektronický podpis banky (DKIM). Zpráva, která se za banku jen vydává,
+     se nezpracuje a zůstane ve schránce jako neznámý e-mail,
    - **zpráva s PDF, fotkou nebo ISDOC** → doklad v *Doklady → Ke kontrole*, přesun do *Zpracováno*,
    - **ostatní** zůstanou ve schránce k ručnímu posouzení (aplikace je čte jen jednou).
 3. Platba se **spáruje sama**, když sedí variabilní symbol i částka (příchozí s vydanou fakturou,
@@ -39,7 +41,8 @@ peněžního deníku s kódem transakce jako číslem dokladu.
 6. Chybné spárování vrátíte tlačítkem *Zrušit spárování*; zápis v deníku zmizí.
 
 Notifikace uložené jako `.eml` můžete nahrát i ručně v *Bance → Nahrát notifikace ručně*,
-třeba za dobu před nastavením pošty. Stejná transakce se nikdy neuloží dvakrát.
+třeba za dobu před nastavením pošty. Stejná transakce se nikdy neuloží dvakrát. U ručně
+nahraných souborů se podpis banky neověřuje, nahrávejte jen notifikace, které znáte.
 
 ## Jak ověřit, že to funguje
 
@@ -54,6 +57,11 @@ třeba za dobu před nastavením pošty. Stejná transakce se nikdy neuloží dv
 - **„Připojení ke schránce selhalo“:** zkontrolujte server, port (993) a heslo. U WEDOS je
   server `wesX-imap.wedos.net`.
 - **„Pohyb patří k jinému účtu“:** v nastavení je jiné číslo účtu, než ke kterému chodí notifikace.
+- **Notifikace banky je mezi neznámými e-maily:** nemá platný podpis banky. Buď ji
+  neposlala banka (podvržená zpráva, nic s ní nedělejte), nebo ji cestou změnil přeposílací
+  server. Skutečnou platbu ověřte v internetovém bankovnictví.
+- **„Nepodařilo se ověřit podpis banky (DNS neodpovídá)“:** server se nedostal k DNS.
+  Zpráva zůstane ve schránce a zpracuje se při dalším stahování.
 - **Platba se nespárovala sama:** odběratel zadal jiný VS nebo částku. Spárujte ji z návrhu.
 - **Měsíční výpis:** zatím se jen nechává ve schránce. Jeho načítání (sloučení s notifikacemi
   podle kódu transakce) přibude, až bude k dispozici vzor výpisu.

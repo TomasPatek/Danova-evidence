@@ -14,6 +14,7 @@ from PIL import Image
 
 from app.banks.ucet import iban_is_valid
 from app.ingest.model import Extraction
+from app.ingest.pdfrender import render_page
 from app.money import round_money
 
 log = logging.getLogger(__name__)
@@ -39,7 +40,7 @@ def pdf_images(data: bytes, scale: float = 2.5) -> list[Image.Image]:
     pdf = pdfium.PdfDocument(io.BytesIO(data))
     try:
         for i in range(min(len(pdf), MAX_PAGES)):
-            images.append(pdf[i].render(scale=scale).to_pil())
+            images.append(render_page(pdf[i], scale))
     finally:
         pdf.close()
     return images
@@ -77,7 +78,7 @@ def apply_spayd(fields: dict[str, str], ex: Extraction) -> None:
 def read_qr(data: bytes, is_pdf: bool, ex: Extraction) -> bool:
     try:
         images: list[Image.Image] = pdf_images(data) if is_pdf else [Image.open(io.BytesIO(data))]
-    except (pdfium.PdfiumError, OSError, Image.DecompressionBombError):
+    except (pdfium.PdfiumError, OSError, ValueError, Image.DecompressionBombError):
         log.info("Could not render document for QR reading")
         return False
     fields = find_spayd(images)

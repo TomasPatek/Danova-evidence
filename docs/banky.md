@@ -17,6 +17,8 @@ Parsery bank jsou výměnné moduly ve složce `app/banks/`; první je Air Bank.
 1. Vytvořte modul `app/banks/<banka>/__init__.py` s třídou, která splňuje rozhraní
    `BankParser` z `app/banks/model.py`:
    - `name` – název banky,
+   - `sender_domain` – doména, kterou banka notifikace podepisuje (DKIM, značka `d=` v hlavičce
+     `DKIM-Signature`). Notifikace bez platného podpisu této domény se nezpracuje,
    - `matches_email(msg)` – pozná notifikaci banky (adresa odesílatele a předmět),
    - `parse_email(msg)` – vrátí `BankMovement`, nebo `None`, když zprávu nelze přečíst.
 2. `BankMovement` musí mít datum zaúčtování, směr, kladnou částku, náš účet a **kód transakce**.
@@ -36,6 +38,9 @@ notifikace ručně* se objeví jako pohyb.
 
 - **Neviditelné znaky:** banky občas připojují k hodnotám znak BOM (`﻿`). Před
   rozborem textu je odstraňte (viz `_INVISIBLE` v parseru Air Bank).
-- **Podvržené notifikace:** ověřujte přesnou doménu odesílatele, ne jen její část.
+- **Podvržené notifikace:** ověřujte přesnou doménu odesílatele, ne jen její část. Adresa
+  odesílatele sama nestačí, proto aplikace navíc ověřuje podpis DKIM (`app/mail/dkim.py`).
+  Před přidáním banky zkontrolujte na skutečné notifikaci, že je podepsaná její doménou
+  a podpis nemá značku `l=` (taková se odmítá).
 - **Účet:** aplikace odmítne pohyb k jinému účtu, než je v nastavení; parser proto musí
   vracet číslo účtu, ke kterému notifikace patří.

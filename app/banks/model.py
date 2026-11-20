@@ -41,6 +41,8 @@ class BankParser(Protocol):
     """One bank. Add a module under app/banks/ and register it in PARSERS (docs/banky.md)."""
 
     name: str
+    # Notifications must carry a valid DKIM signature of this domain (or a subdomain).
+    sender_domain: str
 
     def matches_email(self, msg: EmailMessage) -> bool: ...
 

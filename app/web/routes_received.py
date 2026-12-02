@@ -188,6 +188,8 @@ def _form_page(request: Request, doc: Record, status_code: int = 200, **ctx: Any
         methods=PaymentMethod,
         types=DocType,
         jobs=_jobs(request, str(doc.get("zakazka_id") or "")),
+        children=docs.children(str(doc["id"])) if doc.get("id") else [],
+        link_options=docs.link_options(doc) if doc.get("id") and "navazuje_na" in doc else [],
         journal_ready=Journal(request.app.state.storage, docs.firma).ready,
         journal_rows=(
             Journal(request.app.state.storage, docs.firma).for_document(str(doc["id"]))
@@ -495,6 +497,26 @@ async def doc_pay(request: Request, doc_id: str) -> Response:
 def doc_unpay(request: Request, doc_id: str) -> Response:
     try:
         _docs(request).unpay(doc_id)
+    except ReceivedError as exc:
+        return _form_page(request, _get(request, doc_id), status_code=400, errors=[str(exc)])
+    return RedirectResponse(f"/doklady/{doc_id}", status_code=303)
+
+
+@router.post("/{doc_id}/navazat")
+async def doc_link(request: Request, doc_id: str) -> Response:
+    form = await request.form()
+    try:
+        _docs(request).link(doc_id, str(form.get("k", "")).strip())
+    except ReceivedError as exc:
+        return _form_page(request, _get(request, doc_id), status_code=400, errors=[str(exc)])
+    log.info("Received document linked to another one of the same payment")
+    return RedirectResponse(f"/doklady/{doc_id}?ulozeno=1", status_code=303)
+
+
+@router.post("/{doc_id}/samostatne")
+def doc_unlink(request: Request, doc_id: str) -> Response:
+    try:
+        _docs(request).unlink(doc_id)
     except ReceivedError as exc:
         return _form_page(request, _get(request, doc_id), status_code=400, errors=[str(exc)])
     return RedirectResponse(f"/doklady/{doc_id}", status_code=303)

@@ -251,3 +251,97 @@ def test_payment_with_transaction_code(
         None, confirmation(datum_uhrady=date(2027, 1, 20), kod_transakce="111"), today=TODAY
     )
     assert Journal(storage, firma).for_document(done["id"])[0]["cislo_dokladu"] == "111"
+
+
+# -- several documents of one payment ---------------------------------------------
+
+
+def test_final_invoice_after_paid_proforma_is_linked_not_paid_twice(
+    docs: ReceivedDocs, storage: Storage, firma: FirmaConfig
+) -> None:
+    """Zálohová faktura paid by card, then the tax invoice deducting it (same account + VS)."""
+    first = docs.upload((FIXTURES / "faktura-radky.pdf").read_bytes(), today=TODAY)
+    docs.confirm(
+        first["id"],
+        confirmation(zpusob_uhrady="karta", datum_uhrady=date(2027, 1, 6)),
+        today=TODAY,
+    )
+    second = docs.upload((FIXTURES / "faktura-radky.pdf").read_bytes(), today=TODAY)
+    assert second["navazuje_na"] == first["id"]
+    assert (second["stav"], second["datum_uhrady"], second["zpusob_uhrady"]) == (
+        "uhrazen",
+        date(2027, 1, 6),
+        "karta",
+    )
+    assert second["zakazka_id"] == "Z2027-001" and second["nejista_pole"] == ""
+    assert docs.queue() == []
+    assert len(Journal(storage, firma).entries(2027)) == 1
+    with pytest.raises(ReceivedError, match=first["id"]):
+        docs.pay(second["id"], date(2027, 1, 7), PaymentMethod.CARD)
+    # Saving the linked document keeps it linked and writes nothing to the cash book.
+    kept = docs.confirm(second["id"], confirmation(castka=D("0.01")), today=TODAY)
+    assert kept["navazuje_na"] == first["id"] and kept["stav"] == "uhrazen"
+    assert len(Journal(storage, firma).entries(2027)) == 1
+
+
+def test_linked_document_follows_payment_of_the_first(
+    docs: ReceivedDocs, storage: Storage, firma: FirmaConfig
+) -> None:
+    first = docs.confirm(None, confirmation(), today=TODAY)
+    second = docs.confirm(None, confirmation(cislo_dodavatele="F-2"), today=TODAY)
+    assert docs.payment_root(second)["id"] == first["id"]  # type: ignore[index]
+    docs.link(second["id"], first["id"])
+    assert docs.require(second["id"])["stav"] == "potvrzen"
+    docs.pay(first["id"], date(2027, 1, 18), PaymentMethod.TRANSFER)
+    assert docs.require(second["id"])["stav"] == "uhrazen"
+    docs.unpay(first["id"])
+    assert docs.require(second["id"])["stav"] == "potvrzen"
+    assert Journal(storage, firma).entries(2027) == []
+
+
+def test_manual_link_removes_double_expense_and_unlink_returns_to_queue(
+    docs: ReceivedDocs, storage: Storage, firma: FirmaConfig
+) -> None:
+    pay = dict(zpusob_uhrady="karta", datum_uhrady=date(2027, 1, 6))
+    first = docs.confirm(None, confirmation(**pay), today=TODAY)
+    second = docs.confirm(None, confirmation(vs="", **pay), today=TODAY)
+    assert len(Journal(storage, firma).entries(2027)) == 2
+    assert [o["id"] for o in docs.link_options(second)] == [first["id"]]
+    docs.link(second["id"], first["id"])
+    (row,) = Journal(storage, firma).entries(2027)
+    assert row["doklad_id"] == first["id"]
+    assert docs.children(first["id"])[0]["id"] == second["id"]
+    back = docs.unlink(second["id"])
+    assert (back["navazuje_na"], back["stav"], back["datum_uhrady"]) == ("", "ke kontrole", None)
+    # The decision is remembered: confirming it again writes its own expense.
+    again = docs.confirm(second["id"], confirmation(**pay), today=TODAY)
+    assert again["navazuje_na"] == "" and again["stav"] == "uhrazen"
+    assert len(Journal(storage, firma).entries(2027)) == 2
+    # Linking by hand still works and clears the decision.
+    assert docs.link(second["id"], first["id"])["samostatny"] is False
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"vs": "999"},
+        {"ucet": "2000145399/0800"},
+        {"datum_vystaveni": date(2027, 6, 1)},
+    ],
+)
+def test_not_linked_without_same_account_vs_and_close_date(
+    docs: ReceivedDocs, kw: dict[str, object]
+) -> None:
+    docs.confirm(None, confirmation(), today=date(2027, 7, 1))
+    other = docs.confirm(None, confirmation(**kw), today=date(2027, 7, 1))
+    assert docs.payment_root(other) is None
+
+
+def test_discarding_first_document_releases_linked_ones(docs: ReceivedDocs) -> None:
+    first = docs.upload((FIXTURES / "faktura-radky.pdf").read_bytes(), today=TODAY)
+    second = docs.upload((FIXTURES / "faktura-radky.pdf").read_bytes(), today=TODAY)
+    assert second["navazuje_na"] == first["id"]
+    docs.discard(first["id"])
+    assert docs.require(second["id"])["navazuje_na"] == ""
+    assert not docs.require(second["id"])["samostatny"]
+    assert docs.require(second["id"])["stav"] == "ke kontrole"

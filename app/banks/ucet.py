@@ -65,3 +65,18 @@ def parse_cz_account(text: str) -> CzAccount:
     if not number or not _mod11_ok(number, _NUMBER_WEIGHTS):
         raise AccountError("Číslo účtu nemá platný kontrolní součet.")
     return CzAccount(prefix=prefix, number=number, bank_code=bank)
+
+
+def account_key(text: str) -> str:
+    """Comparable form of an account: Czech accounts and IBANs both become the IBAN.
+
+    Suppliers print the same account as ``2501638394/2010`` on one document and as
+    ``CZ29 2010 ...`` on the next one. Anything unreadable is only stripped of spaces.
+    """
+    cleaned = re.sub(r"\s+", "", text).upper()
+    if not cleaned:
+        return ""
+    try:
+        return parse_cz_account(cleaned).iban
+    except AccountError:
+        return cleaned

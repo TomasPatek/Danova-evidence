@@ -14,7 +14,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from app.banks.model import BankMovement, Direction, Source
-from app.banks.ucet import AccountError, parse_cz_account
+from app.banks.ucet import account_key
 from app.config import FirmaConfig
 from app.invoices.service import OPEN_STATES, InvoiceError, InvoiceService
 from app.journal import Account, EntryDraft, Journal, JournalError, PaymentMethod
@@ -92,10 +92,7 @@ def year_of(movement_id: str) -> int | None:
 
 
 def _same_account(a: str, b: str) -> bool:
-    try:
-        return str(parse_cz_account(a)) == str(parse_cz_account(b))
-    except AccountError:
-        return a.replace(" ", "") == b.replace(" ", "")
+    return account_key(a) == account_key(b)
 
 
 class BankBook:
@@ -236,6 +233,8 @@ class BankBook:
                     )
         else:
             for d in self.docs.all():
+                if d["navazuje_na"]:
+                    continue  # paid through the first document of the payment
                 if d["stav"] == DocState.CONFIRMED and d["castka"]:
                     vs_ok = bool(vs) and d["vs"].lstrip("0") == vs
                     acc_ok = (

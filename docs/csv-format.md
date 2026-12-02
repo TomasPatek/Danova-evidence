@@ -145,6 +145,8 @@ Přijaté doklady (faktury a účtenky od dodavatelů). Soubory leží ve složc
 | `stav` | text | `ke kontrole`, `potvrzen` nebo `uhrazen`. |
 | `datum_uhrady` | datum (`RRRR-MM-DD`) | Kdy byl doklad zaplacen. |
 | `zpusob_uhrady` | text | `převod`, `hotovost`, `karta` nebo `QR na místě`. |
+| `navazuje_na` | text | Doklad patří ke stejné platbě jako uvedený doklad (stejný účet dodavatele a VS, např. konečná faktura k zaplacené záloze); výdaj se do deníku zapisuje jen jednou, u uvedeného dokladu. |
+| `samostatny` | `ano` / `ne` | Uživatel potvrdil, že doklad je samostatná platba; automaticky se nepropojí. |
 | `nejista_pole` | text | Pole, která aplikace přečetla nejistě (oddělená čárkou); po kontrole prázdné. |
 | `poznamka` | text | Volná poznámka. |
 

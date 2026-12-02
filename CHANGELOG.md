@@ -6,6 +6,8 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
 
 ## [Nevydáno]
 
+## [1.4.0] - 2026-12-02
+
 ### Přidáno
 
 - Měsíční kontrola zůstatku účtu: e-mail Air Bank „Váš dostupný zůstatek na účtu …“
@@ -180,7 +182,8 @@ faktur s více řádky z Air Bank přibude v další verzi.
   - Dokumentace: instalace, konfigurace, zálohování, aktualizace, formát CSV (generovaný z kódu),
     CONTRIBUTING, SECURITY, šablony issues a pull requestů.
 
-[Nevydáno]: https://github.com/TomasPatek/Danova-evidence/compare/v1.3.0...HEAD
+[Nevydáno]: https://github.com/TomasPatek/Danova-evidence/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/TomasPatek/Danova-evidence/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/TomasPatek/Danova-evidence/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/TomasPatek/Danova-evidence/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/TomasPatek/Danova-evidence/compare/v1.2.0...v1.2.1

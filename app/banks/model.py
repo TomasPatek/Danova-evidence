@@ -37,6 +37,15 @@ class BankMovement:
     zdroj: Source = Source.NOTIFICATION
 
 
+@dataclass(frozen=True)
+class BalanceNotice:
+    """The bank's message about the account balance at the end of a day."""
+
+    datum: date  # the balance is at the end of this day
+    ucet: str
+    zustatek: Decimal  # may be negative
+
+
 class BankParser(Protocol):
     """One bank. Add a module under app/banks/ and register it in PARSERS (docs/banky.md)."""
 
@@ -47,3 +56,5 @@ class BankParser(Protocol):
     def matches_email(self, msg: EmailMessage) -> bool: ...
 
     def parse_email(self, msg: EmailMessage) -> BankMovement | None: ...
+
+    def parse_balance(self, msg: EmailMessage) -> BalanceNotice | None: ...

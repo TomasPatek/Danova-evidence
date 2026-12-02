@@ -207,7 +207,7 @@ class Journal:
     def ready(self) -> bool:
         return self.start is not None
 
-    def _opening_config(self) -> tuple[Decimal, Decimal]:
+    def opening_config(self) -> tuple[Decimal, Decimal]:
         ev = self.firma.evidence
         return parse_csv_amount(ev.pocatecni_hotovost), parse_csv_amount(ev.pocatecni_banka)
 
@@ -473,7 +473,7 @@ class Journal:
     def _opening(self, year: int) -> tuple[Decimal, Decimal]:
         start = self.start
         if start is None or year <= start.year:
-            return self._opening_config()
+            return self.opening_config()
         prev = self.et_report(year - 1)
         return prev.closing_cash, prev.closing_bank
 

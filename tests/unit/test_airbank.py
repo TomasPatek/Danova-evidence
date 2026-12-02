@@ -114,3 +114,32 @@ def test_card_payment_uses_execution_date() -> None:
     assert mv.popis == "Platba kartou (nezaúčtováno) v GOPAY  *ELEKTRO-VZOR, VZOROV, 000"
     assert mv.kod_transakce == "900000000005"
     assert mv.protiucet == ""
+
+
+def test_balance_message() -> None:
+    msg = load("zustatky/2026-09-30.eml")
+    parser = parser_for_email(msg)
+    assert isinstance(parser, AirBankParser)
+    assert parser.parse_email(msg) is None  # not a movement
+    notice = parser.parse_balance(msg)
+    assert notice is not None
+    assert (notice.datum, notice.ucet, notice.zustatek) == (
+        date(2026, 9, 30),
+        OWN,
+        Decimal("12340.50"),
+    )
+
+
+def test_notification_is_no_balance_message() -> None:
+    assert AirBankParser().parse_balance(load("prichozi-uhrada.eml")) is None
+
+
+def test_negative_balance() -> None:
+    raw = (
+        (FIXTURES / "zustatky" / "2026-09-30.eml")
+        .read_bytes()
+        .replace(b"je 12 340,50 CZK", b"je -1 200,00 CZK")
+    )
+    msg = email.message_from_bytes(raw, policy=policy.default)
+    notice = AirBankParser().parse_balance(msg)  # type: ignore[arg-type]
+    assert notice is not None and notice.zustatek == Decimal("-1200.00")

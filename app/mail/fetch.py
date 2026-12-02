@@ -1,6 +1,7 @@
 """Processing the mailbox: bank notifications, documents in attachments, the rest.
 
 * Bank notification -> bank movement, automatic matching -> moved to "Zpracováno".
+* Bank's balance message -> stored for the monthly balance check -> "Zpracováno".
 * Message with a PDF, photo or ISDOC attachment -> received documents "ke kontrole"
   -> moved to "Zpracováno". A PDF is also found when the mail client puts it inline or
   nests it (Apple Mail forwards), images only when they are real attachments.
@@ -23,6 +24,7 @@ from email.message import EmailMessage
 from typing import Any
 
 from app.banks import parser_for_email
+from app.banks.balance import BalanceError, Balances
 from app.banks.book import BankBook, BankError, MatchState
 from app.config import FirmaConfig, Settings
 from app.ingest.files import UploadError, detect
@@ -47,6 +49,7 @@ class FetchResult:
     started: str = ""
     notifications: int = 0
     matched: int = 0
+    balances: int = 0
     documents: int = 0
     other: int = 0
     errors: list[str] = field(default_factory=list)
@@ -56,6 +59,7 @@ class FetchResult:
             "cas": self.started,
             "notifikace": self.notifications,
             "sparovano": self.matched,
+            "zustatky": self.balances,
             "doklady": self.documents,
             "ostatni": self.other,
             "chyby": self.errors,
@@ -213,6 +217,15 @@ class MailProcessor:
                 # Forged or altered: left in the inbox and listed as an unknown mail.
                 log.warning("%s notification without a valid DKIM signature", parser.name)
                 return False
+            notice = parser.parse_balance(msg)
+            if notice is not None:
+                try:
+                    Balances(self.storage, self.firma).record(notice)
+                except BalanceError as exc:
+                    result.errors.append(str(exc))
+                    return False
+                result.balances += 1
+                return True
             movement = parser.parse_email(msg)
             if movement is None:
                 return False

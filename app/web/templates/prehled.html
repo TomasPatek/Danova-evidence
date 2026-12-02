@@ -59,6 +59,19 @@
       <dt>Příjmy − výdaje</dt><dd>{{ journal_report.profit | czk }}</dd>
     </dl>
     {% for w in journal_report.warnings %}<p class="warn">{{ w }}</p>{% endfor %}
+    {% if balance and balance.verifiable %}
+    {% if balance.ok %}
+    <p class="muted">Zůstatek účtu k {{ balance.datum | cz_date }} sedí s bankou ({{ balance.banka | czk }}).</p>
+    {% else %}
+    <div class="alert alert-warning" role="status">
+      <p>Zůstatek účtu k {{ balance.datum | cz_date }} nesedí s bankou ({{ balance.banka | czk }}):</p>
+      <ul>
+        {% if balance.pohyby != balance.banka %}<li>pohyby v Bance dávají {{ balance.pohyby | czk }} (rozdíl {{ (balance.pohyby - balance.banka) | czk }}) – chybí nebo přebývá pohyb, porovnejte s výpisem v internetovém bankovnictví;</li>{% endif %}
+        {% if balance.denik != balance.banka %}<li>peněžní deník dává {{ balance.denik | czk }} (rozdíl {{ (balance.denik - balance.banka) | czk }}) – zápis navíc nebo chybějící zápis z účtu.</li>{% endif %}
+      </ul>
+    </div>
+    {% endif %}
+    {% endif %}
     {% if bank_open %}<p><a class="button primary" href="/banka">Platby ke spárování: {{ bank_open }}</a></p>{% endif %}
     <p><a href="/denik">Otevřít deník</a></p>
     {% else %}

@@ -186,3 +186,16 @@ def test_unknown_mail_warning_on_dashboard(mail_client: TestClient, mailbox: Fak
     assert resp.status_code == 303 and resp.headers["location"] == "/posta"
     assert "nenašla faktura" not in mail_client.get("/").text
     assert set(mailbox.inbox) == {"1"}  # the mail itself stays in the inbox
+
+
+def test_balance_message_check_on_dashboard(ready: TestClient) -> None:
+    page = upload_eml(ready, "zustatky/2026-09-30.eml")
+    assert "Zůstatků ke kontrole: 1" in page
+    dashboard = ready.get("/").text
+    assert "nesedí s bankou" in dashboard and "pohyby v Bance dávají" in dashboard
+    # The bank's balance as the app has it (opening 50 000 Kč, no movements): it agrees.
+    raw = (AIRBANK / "zustatky" / "2026-09-30.eml").read_bytes()
+    files = [("soubory", ("z.eml", raw.replace(b"12 340,50", b"50 000,00"), "message/rfc822"))]
+    ready.post("/banka/nahrat", data={"csrf_token": token(ready)}, files=files)
+    dashboard = ready.get("/").text
+    assert "sedí s bankou" in dashboard and "nesedí" not in dashboard

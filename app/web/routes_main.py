@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Request
 from starlette.responses import FileResponse, RedirectResponse, Response
 
+from app.banks.balance import Balances
 from app.banks.book import BankBook
 from app.config import FirmaConfig
 from app.invoices.schemas import InvoiceState
@@ -85,6 +86,7 @@ def _overview(request: Request, firma: FirmaConfig) -> dict[str, Any]:
         "unpaid_docs": [d for d in docs if d["stav"] == DocState.CONFIRMED],
         "journal_report": report,
         "bank_open": len(BankBook(request.app.state.storage, firma).open_movements()),
+        "balance": Balances(request.app.state.storage, firma).latest(),
         "unknown_mail": MailProcessor(
             request.app.state.storage, firma, request.app.state.settings
         ).unknown(),

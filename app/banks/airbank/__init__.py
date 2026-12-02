@@ -1,4 +1,5 @@
-"""Air Bank: e-mail notifications "Zvýšení/Snížení zůstatku na účtu ..."."""
+"""Air Bank: e-mail notifications "Zvýšení/Snížení zůstatku na účtu ..." and the monthly
+"Váš dostupný zůstatek na účtu ..." message."""
 
 from __future__ import annotations
 
@@ -9,13 +10,19 @@ from decimal import Decimal, InvalidOperation
 from email.message import EmailMessage
 from email.utils import parseaddr
 
-from app.banks.model import BankMovement, Direction, Source
+from app.banks.model import BalanceNotice, BankMovement, Direction, Source
 from app.money import round_money
 
 log = logging.getLogger(__name__)
 
 SENDER_DOMAIN = "airbank.cz"
 _SUBJECT_RE = re.compile(r"^(Zvýšení|Snížení) zůstatku na účtu", re.IGNORECASE)
+_BALANCE_SUBJECT_RE = re.compile(r"^Váš dostupný zůstatek na účtu", re.IGNORECASE)
+_BALANCE_RE = re.compile(
+    r"dostupný zůstatek ke dni (?P<datum>\d{1,2}\.\d{1,2}\.\d{4})(?: v [\d:]+)? na účtu .*? "
+    r"číslo (?P<ucet>[\d-]+/\d{4}) je (?P<castka>-?[\d  ]+,\d{2}) (?P<mena>[A-Z]{3})",
+    re.IGNORECASE | re.DOTALL,
+)
 _HEAD_RE = re.compile(
     r"na účtu .*? číslo (?P<ucet>[\d-]+/\d{4}) se (?P<smer>zvýšil|snížil) o částku "
     r"(?P<castka>[\d  ]+,\d{2}) (?P<mena>[A-Z]{3})",
@@ -74,10 +81,27 @@ class AirBankParser:
     def matches_email(self, msg: EmailMessage) -> bool:
         _, address = parseaddr(str(msg.get("From", "")))
         domain = address.rpartition("@")[2].lower()
-        return domain == SENDER_DOMAIN and bool(_SUBJECT_RE.match(str(msg.get("Subject", ""))))
+        subject = str(msg.get("Subject", ""))
+        return domain == SENDER_DOMAIN and bool(
+            _SUBJECT_RE.match(subject) or _BALANCE_SUBJECT_RE.match(subject)
+        )
+
+    def parse_balance(self, msg: EmailMessage) -> BalanceNotice | None:
+        if not self.matches_email(msg) or not _BALANCE_SUBJECT_RE.match(
+            str(msg.get("Subject", ""))
+        ):
+            return None
+        m = _BALANCE_RE.search(_body(msg))
+        if m is None or m.group("mena").upper() != "CZK":
+            log.info("Air Bank balance message without the expected sentence")
+            return None
+        day, amount = _date(m.group("datum")), _amount(m.group("castka"))
+        if day is None or amount is None:
+            return None
+        return BalanceNotice(datum=day, ucet=m.group("ucet"), zustatek=amount)
 
     def parse_email(self, msg: EmailMessage) -> BankMovement | None:
-        if not self.matches_email(msg):
+        if not self.matches_email(msg) or not _SUBJECT_RE.match(str(msg.get("Subject", ""))):
             return None
         text = _body(msg)
         head = _HEAD_RE.search(text)

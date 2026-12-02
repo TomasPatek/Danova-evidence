@@ -13,6 +13,7 @@ from starlette.datastructures import UploadFile
 from starlette.responses import RedirectResponse, Response
 
 from app.banks import parser_for_email
+from app.banks.balance import BalanceError, Balances
 from app.banks.book import BankBook, BankError, MatchState
 from app.config import FirmaConfig
 from app.jobs import ZAKAZKY_SCHEMA
@@ -132,12 +133,21 @@ async def bank_upload(request: Request) -> Response:
     files = [f for f in form.getlist("soubory") if isinstance(f, UploadFile) and f.filename]
     book = _book(request)
     errors: list[str] = []
-    imported = matched = 0
+    imported = matched = balances = 0
     for f in files[:50]:
         data = await f.read(1024 * 1024 + 1)
         name = (f.filename or "soubor")[:80]
         msg = email.message_from_bytes(data, policy=policy.default)
         parser = parser_for_email(msg) if isinstance(msg, EmailMessage) else None
+        notice = parser.parse_balance(msg) if parser and isinstance(msg, EmailMessage) else None
+        if notice is not None:
+            try:
+                Balances(book.storage, book.firma).record(notice)
+            except BalanceError as exc:
+                errors.append(f"{name}: {exc}")
+            else:
+                balances += 1
+            continue
         movement = parser.parse_email(msg) if parser and isinstance(msg, EmailMessage) else None
         if movement is None:
             errors.append(f"{name}: není to notifikace podporované banky.")
@@ -151,6 +161,8 @@ async def bank_upload(request: Request) -> Response:
         if book.auto_match(record)["stav"] == MatchState.MATCHED:
             matched += 1
     info = f"Načteno pohybů: {imported}, automaticky spárováno: {matched}."
+    if balances:
+        info += f" Zůstatků ke kontrole: {balances}."
     if errors:
         return _page(request, status_code=400, errors=errors, info=info)
     return _page(request, info=info)

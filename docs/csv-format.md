@@ -195,6 +195,18 @@ Pohyby na podnikatelském účtu z notifikací a výpisů banky. Stejná transak
 | `denik_id` | text | Zápisy v deníku vytvořené z pohybu (oddělené čárkou). |
 | `poznamka` | text | Volná poznámka, u ignorovaného pohybu důvod. |
 
+### `zustatky.csv`
+
+Zůstatky podnikatelského účtu, jak je banka oznámila e-mailem (obvykle ke konci měsíce). Slouží ke kontrole, že pohyby v bance i peněžní deník dávají stejný zůstatek; ten se počítá vždy znovu, ukládá se jen údaj banky.
+
+| Sloupec | Typ | Popis |
+| --- | --- | --- |
+| `id` | text | Den zůstatku `RRRR-MM-DD`; jedna zpráva na den. |
+| `datum` | datum (`RRRR-MM-DD`) | Den, ke kterému (na jeho konci) zůstatek platí. |
+| `ucet` | text | Účet, číslo/kód banky. |
+| `zustatek` | částka (`1234,50`) | Zůstatek podle banky (dostupný zůstatek). |
+| `prijato` | datum a čas (`RRRR-MM-DDTHH:MM:SS+01:00`) | Kdy aplikace zprávu zpracovala. |
+
 ### `majetek.csv`
 
 Karty hmotného majetku nad 80 000 Kč. Odpisy se počítají podle odpisové skupiny a způsobu a do základu daně se připočítávají v ročním přehledu.

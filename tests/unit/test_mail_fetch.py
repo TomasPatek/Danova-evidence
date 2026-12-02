@@ -359,3 +359,22 @@ def test_dns_failure_leaves_notification_for_next_run(
     assert set(box.inbox) == {"1"} and processor.unknown() == []
     second = processor.run(box)
     assert second.notifications == 1 and box.moved == {"Zpracováno": ["1"]}
+
+
+def test_balance_message_is_stored_for_the_check(
+    processor: MailProcessor, storage: Storage, firma: FirmaConfig
+) -> None:
+    from app.banks.balance import Balances
+
+    box = FakeMailbox([bank_mail("zustatky/2026-09-30.eml")])
+    result = processor.run(box)
+    assert (result.balances, result.notifications, result.other) == (1, 0, 0)
+    assert box.moved == {"Zpracováno": ["1"]}
+    assert Balances(storage, firma).latest().banka == Decimal("12340.50")  # type: ignore[union-attr]
+    assert processor.state()["posledni_beh"]["zustatky"] == 1
+
+
+def test_forged_balance_message_stays(processor: MailProcessor) -> None:
+    box = FakeMailbox([(AIRBANK / "zustatky" / "2026-09-30.eml").read_bytes()])
+    result = processor.run(box)
+    assert result.balances == 0 and result.other == 1 and not box.moved

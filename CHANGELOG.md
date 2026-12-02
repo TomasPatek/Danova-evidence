@@ -6,6 +6,15 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
 
 ## [Nevydáno]
 
+### Přidáno
+
+- Měsíční kontrola zůstatku účtu: e-mail Air Bank „Váš dostupný zůstatek na účtu …“
+  (k poslednímu dni měsíce) se zpracuje stejně jako notifikace (jen s platným podpisem DKIM)
+  a nástěnka ukáže, jestli zůstatek banky sedí s pohyby v Bance i s peněžním deníkem.
+  Při rozdílu řekne, kde je: chybějící pohyb, nebo zápis navíc či chybějící zápis v deníku.
+  Zůstatek aplikace se počítá vždy znovu, takže po opravě upozornění zmizí. Zprávu lze
+  nahrát i ručně jako `.eml` v Bance. Nový soubor `zustatky.csv`.
+
 ## [1.3.0] - 2026-12-02
 
 ### Přidáno

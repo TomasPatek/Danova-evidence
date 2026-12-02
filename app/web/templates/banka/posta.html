@@ -31,6 +31,7 @@
     <dl class="facts">
       <dt>Kdy</dt><dd>{{ last.cas }}</dd>
       <dt>Notifikace banky</dt><dd>{{ last.notifikace }} (spárováno {{ last.sparovano }})</dd>
+      {% if last.zustatky %}<dt>Zůstatky ke kontrole</dt><dd>{{ last.zustatky }}</dd>{% endif %}
       <dt>Doklady z příloh</dt><dd>{{ last.doklady }}</dd>
       <dt>Ostatní zprávy</dt><dd>{{ last.ostatni }} (zůstaly ve schránce)</dd>
     </dl>

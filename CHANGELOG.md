@@ -6,6 +6,22 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
 
 ## [Nevydáno]
 
+### Přidáno
+
+- Více dokladů k jedné platbě: přijatý doklad se stejným účtem dodavatele a variabilním
+  symbolem jako dřívější doklad (do 120 dnů) se s ním automaticky propojí, typicky konečná
+  faktura s odpočtem zálohy k zaplacené zálohové faktuře. Navazující doklad nezapisuje
+  vlastní výdaj, přebírá stav úhrady prvního dokladu a banka ho při párování přeskakuje,
+  takže výdaj je v deníku jen jednou. Propojit jde i ručně v detailu dokladu, tlačítkem
+  „Není to stejná platba“ se doklad vrátí do fronty a znovu se automaticky nepropojí.
+  Nové sloupce `navazuje_na` a `samostatny` v `doklady-prijate.csv` (starší soubory se
+  načtou beze změny).
+
+### Opraveno
+
+- Párování platby s dokladem podle účtu nyní pozná stejný účet zapsaný jednou jako
+  `číslo/kód banky` a jednou jako IBAN.
+
 ## [1.2.2] - 2026-11-20
 
 ### Bezpečnost

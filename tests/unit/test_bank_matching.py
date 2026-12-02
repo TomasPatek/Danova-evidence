@@ -16,7 +16,7 @@ from app.contacts import KONTAKTY_SCHEMA
 from app.invoices.service import DraftLine, InvoiceDraft, InvoiceService
 from app.jobs import ZAKAZKY_SCHEMA
 from app.journal import Journal, PaymentMethod
-from app.received import Confirmation, ReceivedDocs
+from app.received import Confirmation, ReceivedDocs, ReceivedError
 from app.storage import Storage
 
 D = Decimal
@@ -383,3 +383,39 @@ def test_cash_invoice_method_untouched(storage: Storage, firma: FirmaConfig) -> 
     cislo = invoice(storage, firma)
     InvoiceService(storage, firma).mark_paid(cislo, date(2026, 10, 2), method=PaymentMethod.CASH)
     assert Journal(storage, firma).for_document(cislo)[0]["cislo_dokladu"] == "PPD1/26"
+
+
+def test_linked_document_is_no_candidate_and_follows_bank_payment(
+    book: BankBook, storage: Storage, firma: FirmaConfig
+) -> None:
+    first = confirm_doc(storage, firma)
+    second = confirm_doc(storage, firma, cislo_dodavatele="2", ucet="CZ12 0800 0000 0030 0000 0004")
+    docs = ReceivedDocs(storage, firma)
+    assert docs.payment_root(docs.require(second))["id"] == first  # type: ignore[index]
+    docs.link(second, first)
+    rec, _ = book.import_movement(
+        movement(
+            smer=Direction.OUT,
+            castka=D("1815.00"),
+            vs="2027000123",
+            protiucet="3000000004/0800",
+            kod_transakce="900000000001",
+        )
+    )
+    assert [c.target for c in book.candidates(rec)] == [first]
+    assert book.auto_match(rec)["parovani"] == first
+    assert docs.require(second)["stav"] == "uhrazen"
+    assert len(Journal(storage, firma).entries(2026)) == 1
+
+
+def test_document_paired_with_bank_cannot_be_linked(
+    book: BankBook, storage: Storage, firma: FirmaConfig
+) -> None:
+    first = confirm_doc(storage, firma, vs="")
+    second = confirm_doc(storage, firma, vs="", cislo_dodavatele="2", castka=D("99.00"))
+    rec, _ = book.import_movement(
+        movement(smer=Direction.OUT, castka=D("99.00"), vs="", protiucet="3000000004/0800")
+    )
+    book.match(rec["id"], "doklad", second)
+    with pytest.raises(ReceivedError, match="spárovaný"):
+        ReceivedDocs(storage, firma).link(second, first)

@@ -4,6 +4,12 @@ Flow: upload -> automatic reading -> queue "ke kontrole" -> user confirms (conta
 category, job) -> paid now or later -> expense row in the cash book.
 The year folder is the year the document entered the records; the cash book row is
 dated by the payment.
+
+One payment can have several documents: a proforma (zálohová faktura) paid by card and
+the final tax invoice that deducts it, or an invoice sent twice. A later document with
+the same supplier account and variable symbol is linked to the first one
+(``navazuje_na``): it only supports the payment, never writes its own expense, and
+follows the first document's payment state.
 """
 
 from __future__ import annotations
@@ -17,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from app.ares.ico import normalize_ico, validate_ico
+from app.banks.ucet import account_key
 from app.config import FirmaConfig
 from app.contacts import KONTAKTY_SCHEMA, ContactType, new_contact_id
 from app.ingest.files import FileKind, detect
@@ -96,6 +103,19 @@ DOKLADY_SCHEMA = TableSchema(
         Column("datum_uhrady", ColumnKind.DATE, "Kdy byl doklad zaplacen."),
         Column("zpusob_uhrady", description="`převod`, `hotovost`, `karta` nebo `QR na místě`."),
         Column(
+            "navazuje_na",
+            description=(
+                "Doklad patří ke stejné platbě jako uvedený doklad (stejný účet dodavatele a "
+                "VS, např. konečná faktura k zaplacené záloze); výdaj se do deníku zapisuje "
+                "jen jednou, u uvedeného dokladu."
+            ),
+        ),
+        Column(
+            "samostatny",
+            ColumnKind.BOOL,
+            "Uživatel potvrdil, že doklad je samostatná platba; automaticky se nepropojí.",
+        ),
+        Column(
             "nejista_pole",
             description=(
                 "Pole, která aplikace přečetla nejistě (oddělená čárkou); po kontrole prázdné."
@@ -147,6 +167,11 @@ class Confirmation:
     datum_uhrady: date | None
     poznamka: str = ""
     kod_transakce: str = ""
+
+
+# How far apart the issue dates of two documents of one payment may be; keeps a supplier
+# that reuses one variable symbol (customer number) from swallowing later purchases.
+LINK_DAYS = 120
 
 
 def _seq(doc_id: str) -> int:
@@ -214,6 +239,10 @@ class ReceivedDocs:
             return None  # never serve anything outside the documents folder
         return path if path.is_file() else None
 
+    def children(self, doc_id: str) -> list[Record]:
+        """Documents linked to this one (same payment)."""
+        return [d for d in self.all() if d["navazuje_na"] == doc_id]
+
     def for_job(self, job_id: str) -> list[Record]:
         return [d for d in self.all() if d["zakazka_id"] == job_id and d["stav"] != DocState.REVIEW]
 
@@ -228,6 +257,7 @@ class ReceivedDocs:
             castka=None,
             kategorie=None,
             mena="CZK",
+            samostatny=False,
         )
         record.update(values)
         record["id"] = f"PD{year}-{max((_seq(r['id']) for r in rows), default=0) + 1:03d}"
@@ -260,6 +290,9 @@ class ReceivedDocs:
 
         record = table.insert(factory)
         atomic_write_bytes(self.storage.data_dir / str(year) / record["soubor"], data)
+        parent = self.payment_root(record)
+        if parent is not None:
+            record = self.link(record["id"], parent["id"])
         return record
 
     @staticmethod
@@ -361,6 +394,16 @@ class ReceivedDocs:
             "stav": DocState.CONFIRMED.value,
             "datum_uhrady": None,
         }
+        parent = None
+        if doc_id is not None:
+            current = self.require(doc_id)
+            if current["navazuje_na"]:
+                parent = self.require(current["navazuje_na"])
+            elif current["stav"] == DocState.REVIEW and not self.children(doc_id):
+                # VS or account typed in by hand can reveal the first document too.
+                parent = self.payment_root({**current, **values})
+            if parent is not None:
+                values.update(self._mirror(parent), navazuje_na=parent["id"])
         if doc_id is None:
             year = (today or date.today()).year
             record = self.table(year).insert(
@@ -372,6 +415,8 @@ class ReceivedDocs:
             Journal(self.storage, self.firma).remove_for_document(doc_id)
             record = self.table(year_of(doc_id) or 0).update(doc_id, values)
         self.templates.learn(values["dodavatel_ico"], values)
+        if parent is not None:
+            return record  # the payment belongs to the first document
         if c.datum_uhrady is not None:
             record = self.pay(
                 record["id"], c.datum_uhrady, PaymentMethod(c.zpusob_uhrady), c.kod_transakce
@@ -382,6 +427,10 @@ class ReceivedDocs:
         self, doc_id: str, when: date, method: PaymentMethod, kod_transakce: str = ""
     ) -> Record:
         doc = self.require(doc_id)
+        if doc["navazuje_na"]:
+            raise ReceivedError(
+                f"Doklad patří k platbě dokladu {doc['navazuje_na']}, úhradu zadejte tam."
+            )
         if doc["stav"] == DocState.REVIEW:
             raise ReceivedError("Doklad nejdřív zkontrolujte a potvrďte.")
         journal = Journal(self.storage, self.firma)
@@ -404,18 +453,132 @@ class ReceivedDocs:
                 )
             except JournalError as exc:
                 raise ReceivedError(str(exc)) from exc
-        return self.table(year_of(doc_id) or 0).update(
+        record = self.table(year_of(doc_id) or 0).update(
             doc_id,
             {"stav": DocState.PAID.value, "datum_uhrady": when, "zpusob_uhrady": method.value},
         )
+        self._sync_children(record)
+        return record
 
     def unpay(self, doc_id: str) -> Record:
         doc = self.require(doc_id)
+        if doc["navazuje_na"]:
+            raise ReceivedError(
+                f"Doklad patří k platbě dokladu {doc['navazuje_na']}, úhradu zrušte tam."
+            )
         if doc["stav"] != DocState.PAID:
             raise ReceivedError("Doklad není uhrazený.")
         Journal(self.storage, self.firma).remove_for_document(doc_id)
-        return self.table(year_of(doc_id) or 0).update(
+        record = self.table(year_of(doc_id) or 0).update(
             doc_id, {"stav": DocState.CONFIRMED.value, "datum_uhrady": None}
+        )
+        self._sync_children(record)
+        return record
+
+    # -- several documents of one payment --------------------------------------------
+
+    def payment_root(self, doc: Record) -> Record | None:
+        """The first document with the same supplier account and variable symbol."""
+        vs = str(doc.get("vs") or "").lstrip("0")
+        account = account_key(str(doc.get("ucet") or ""))
+        if not vs or not account or doc.get("typ") == OWN_INVOICE_TYPE or doc.get("samostatny"):
+            return None
+        issued = doc.get("datum_vystaveni")
+        found: list[Record] = []
+        for d in self.all():
+            if d["id"] == doc.get("id") or d["navazuje_na"] or d["typ"] == OWN_INVOICE_TYPE:
+                continue
+            if d["vs"].lstrip("0") != vs or account_key(d["ucet"]) != account:
+                continue
+            other = d["datum_vystaveni"]
+            if issued and other and abs((issued - other).days) > LINK_DAYS:
+                continue
+            found.append(d)
+        found.sort(key=lambda d: (year_of(d["id"]) or 0, _seq(d["id"])))
+        return found[0] if found else None
+
+    def link_options(self, doc: Record) -> list[Record]:
+        """Documents of the same supplier this one could be linked to."""
+        if doc["navazuje_na"] or doc["typ"] == OWN_INVOICE_TYPE or self.children(doc["id"]):
+            return []
+        ico, kontakt = doc["dodavatel_ico"], doc["kontakt_id"]
+        return [
+            d
+            for d in self.all()
+            if d["id"] != doc["id"]
+            and not d["navazuje_na"]
+            and d["typ"] != OWN_INVOICE_TYPE
+            and ((ico and d["dodavatel_ico"] == ico) or (kontakt and d["kontakt_id"] == kontakt))
+        ]
+
+    @staticmethod
+    def _mirror(parent: Record) -> Record:
+        """Payment state a linked document takes over from the first document."""
+        paid = parent["stav"] == DocState.PAID
+        return {
+            "stav": DocState.PAID.value if paid else DocState.CONFIRMED.value,
+            "datum_uhrady": parent["datum_uhrady"] if paid else None,
+            "zpusob_uhrady": parent["zpusob_uhrady"],
+        }
+
+    def _sync_children(self, parent: Record) -> None:
+        for child in self.children(parent["id"]):
+            self.table(year_of(child["id"]) or 0).update(child["id"], self._mirror(parent))
+
+    def _bank_paired(self, doc_id: str) -> bool:
+        from app.banks.book import BankBook  # the bank book imports this module
+
+        return any(m["parovani"] == doc_id for m in BankBook(self.storage, self.firma).all())
+
+    def link(self, doc_id: str, parent_id: str) -> Record:
+        """Make ``doc_id`` a further document of the payment of ``parent_id``.
+
+        Its own cash book row (a double expense) is removed; it takes over the supplier,
+        category and job where it has none and follows the first document's payment.
+        """
+        doc = self.require(doc_id)
+        parent = self.require(parent_id)
+        if parent["navazuje_na"]:
+            parent = self.require(parent["navazuje_na"])
+        if parent["id"] == doc_id:
+            raise ReceivedError("Doklad nemůže navazovat sám na sebe.")
+        if OWN_INVOICE_TYPE in (doc["typ"], parent["typ"]):
+            raise ReceivedError("Vaše vlastní faktury se s přijatými doklady nepropojují.")
+        if self._bank_paired(doc_id):
+            raise ReceivedError(
+                "Doklad je spárovaný s pohybem v bance. Nejdřív zrušte spárování v Bance, "
+                "nebo propojte opačně (tento doklad jako první)."
+            )
+        Journal(self.storage, self.firma).remove_for_document(doc_id)
+        values: Record = {"navazuje_na": parent["id"], "samostatny": False, **self._mirror(parent)}
+        for key in ("kontakt_id", "kategorie", "zakazka_id", "dodavatel_nazev"):
+            if not doc[key] and parent[key]:
+                values[key] = parent[key]
+        if doc["stav"] == DocState.REVIEW:
+            values["nejista_pole"] = ""
+        record = self.table(year_of(doc_id) or 0).update(doc_id, values)
+        for child in self.children(doc_id):  # keep one level: re-point its own followers
+            self.table(year_of(child["id"]) or 0).update(
+                child["id"], {"navazuje_na": parent["id"], **self._mirror(parent)}
+            )
+        return record
+
+    def unlink(self, doc_id: str, standalone: bool = True) -> Record:
+        """Not the same payment after all: back to the queue as a standalone document.
+
+        ``standalone`` remembers the user's decision, so it is not linked again.
+        """
+        doc = self.require(doc_id)
+        if not doc["navazuje_na"]:
+            raise ReceivedError("Doklad na žádný jiný nenavazuje.")
+        return self.table(year_of(doc_id) or 0).update(
+            doc_id,
+            {
+                "navazuje_na": "",
+                "samostatny": standalone,
+                "stav": DocState.REVIEW.value,
+                "datum_uhrady": None,
+            },
         )
 
     def own_invoice(self, doc: Record) -> OwnInvoice | None:
@@ -485,6 +648,8 @@ class ReceivedDocs:
         doc = self.require(doc_id)
         if doc["stav"] != DocState.REVIEW:
             raise ReceivedError("Smazat lze jen doklad, který čeká na kontrolu.")
+        for child in self.children(doc_id):
+            self.unlink(child["id"], standalone=False)
         path = self.file_path(doc)
         self.table(year_of(doc_id) or 0).delete(doc_id)
         if path is not None:

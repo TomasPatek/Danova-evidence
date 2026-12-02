@@ -12,6 +12,13 @@
 {% if d.stav == "ke kontrole" and uncertain %}<div class="alert alert-warning" role="status">Zvýrazněná pole aplikace přečetla nejistě nebo je nenašla. Zkontrolujte je.</div>{% endif %}
 {% for h in hints %}<div class="alert alert-warning" role="status">{{ h }}</div>{% endfor %}
 {% if d.kategorie == 20 and d.id and d.stav != "ke kontrole" %}<div class="alert alert-info" role="status">Nákup majetku: <a href="/majetek/novy?doklad={{ d.id }}&amp;nazev={{ d.popis | urlencode }}&amp;cena={{ d.castka | amount_input }}">založte kartu majetku</a>, ať se odpisuje.</div>{% endif %}
+{% if d.navazuje_na %}<div class="alert alert-info" role="status">Doklad patří ke stejné platbě jako <a href="/doklady/{{ d.navazuje_na }}">{{ d.navazuje_na }}</a> (stejný účet dodavatele a variabilní symbol, např. konečná faktura k zaplacené záloze). Výdaj je v deníku jen jednou, u dokladu {{ d.navazuje_na }}; tento doklad ho jen dokládá.
+  <form method="post" action="/doklady/{{ d.id }}/samostatne" class="inline-form">
+    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+    <button type="submit">Není to stejná platba – zpracovat samostatně</button>
+  </form>
+</div>{% endif %}
+{% if children %}<div class="alert alert-info" role="status">Ke stejné platbě patří i {% for c in children %}<a href="/doklady/{{ c.id }}">{{ c.id }}</a>{{ ", " if not loop.last }}{% endfor %} (výdaj se zapisuje jen u tohoto dokladu).</div>{% endif %}
 {% if not journal_ready %}<div class="alert alert-warning" role="status">Začátek peněžního deníku není nastavený, úhrady se do deníku zatím nezapíšou. <a href="/pruvodce/evidence">Nastavit</a></div>{% endif %}
 <div class="review{{ ' no-preview' if not pages }}">
   {% if pages %}
@@ -71,6 +78,10 @@
           </select>
         </label>
       </div>
+      {% if d.navazuje_na %}
+      <p class="muted">Úhrada se řídí dokladem {{ d.navazuje_na }}{% if d.stav == "uhrazen" %}: uhrazeno {{ d.datum_uhrady | cz_date }} ({{ d.zpusob_uhrady }}){% endif %}.</p>
+      <input type="hidden" name="zpusob_uhrady" value="{{ d.zpusob_uhrady or 'převod' }}">
+      {% else %}
       <fieldset class="{{ 'uncertain' if 'datum_uhrady' in uncertain or 'zpusob_uhrady' in uncertain }}">
         <legend>Úhrada</legend>
         <label class="{{ 'uncertain' if 'zpusob_uhrady' in uncertain }}">Způsob úhrady
@@ -93,6 +104,7 @@
         {% for r in journal_rows %}{% if r.ucet == "banka" and r.cislo_dokladu != d.id %}<input type="hidden" name="kod_transakce" value="{{ r.cislo_dokladu }}">{% endif %}{% endfor %}
         {% endif %}
       </fieldset>
+      {% endif %}
       <label>Poznámka
         <input type="text" name="poznamka" value="{{ d.poznamka or '' }}">
       </label>
@@ -105,6 +117,7 @@
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
       <button type="submit" class="danger">Smazat (chybně nahraný doklad)</button>
     </form>
+    {% elif d.navazuje_na %}
     {% elif d.stav == "potvrzen" %}
     <form method="post" action="/doklady/{{ d.id }}/uhradit" class="inline-form">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
@@ -117,6 +130,18 @@
     <form method="post" action="/doklady/{{ d.id }}/neuhrazeno" class="inline-form">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
       <button type="submit">Zrušit úhradu</button>
+    </form>
+    {% endif %}
+    {% if link_options %}
+    <form method="post" action="/doklady/{{ d.id }}/navazat" class="inline-form">
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+      <label>Patří ke stejné platbě jako
+        <select name="k" required>
+          <option value="">— vyberte doklad —</option>
+          {% for o in link_options %}<option value="{{ o.id }}">{{ o.id }}{% if o.cislo_dodavatele %} ({{ o.cislo_dodavatele }}){% endif %}, {{ o.castka | czk if o.castka else "—" }}, {{ o.stav }}</option>{% endfor %}
+        </select>
+      </label>
+      <button type="submit">Propojit (výdaj jen jednou)</button>
     </form>
     {% endif %}
   </section>

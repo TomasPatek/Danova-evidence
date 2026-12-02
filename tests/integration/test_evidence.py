@@ -424,3 +424,33 @@ def test_categories_follow_direction(ready: TestClient) -> None:
     assert "9 – prodej" in income and "15 – materiál" not in income
     kept = ready.get("/denik/kategorie", params={"smer": "výdaj", "kategorie": "19"}).text
     assert 'value="19" selected' in kept
+
+
+def test_second_document_of_one_payment_is_linked(ready: TestClient) -> None:
+    supplier = {"vs": "2027000123", "ucet": "3000000004/0800"}
+    first = upload(ready, "faktura-radky.pdf").rsplit("/", 1)[1]
+    paid = confirm_data(ready, uhrazeno="1", **supplier)
+    paid["zpusob_uhrady"] = "karta"
+    assert ready.post(f"/doklady/{first}", data=paid).status_code == 303
+    # The test company's own account is the one on the fixture, so it is not read:
+    # typed in at confirmation, it links the document all the same.
+    second = upload(ready, "faktura-radky.pdf").rsplit("/", 1)[1]
+    resp = ready.post(f"/doklady/{second}", data=confirm_data(ready, uhrazeno="1", **supplier))
+    assert resp.status_code == 303, resp.text
+    page = ready.get(f"/doklady/{second}").text
+    assert "patří ke stejné platbě jako" in page and f'href="/doklady/{first}"' in page
+    assert "Označit jako zaplacený" not in page
+    assert f'href="/doklady/{second}"' in ready.get(f"/doklady/{first}").text
+    assert ready.get("/denik").text.count("Topné těleso") == 1
+    # Saving the linked document again keeps it linked.
+    resp = ready.post(f"/doklady/{second}", data=confirm_data(ready, poznamka="konečná"))
+    assert resp.status_code == 303, resp.text
+    assert ready.get("/denik").text.count("Topné těleso") == 1
+    # Not the same payment: back to the queue; then linked again by hand.
+    ready.post(f"/doklady/{second}/samostatne", data={"csrf_token": token(ready)})
+    assert second in ready.get("/doklady?filtr=kontrola").text
+    page = ready.get(f"/doklady/{second}").text
+    assert f'<option value="{first}">' in page
+    resp = ready.post(f"/doklady/{second}/navazat", data={"csrf_token": token(ready), "k": first})
+    assert resp.status_code == 303
+    assert "patří ke stejné platbě jako" in ready.get(f"/doklady/{second}").text

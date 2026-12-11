@@ -194,6 +194,24 @@ def test_job_costs_and_material_warning(ready: TestClient) -> None:
     assert "nakoupený po poslední faktuře" in page
 
 
+def test_job_counts_a_linked_document_once(ready: TestClient) -> None:
+    cid = new_contact(ready)
+    jid = new_job(ready, cid)
+    issue(ready, cid, jid)
+    supplier = {"vs": "2027000123", "ucet": "3000000004/0800", "zakazka_id": jid}
+    first = upload(ready, "faktura-radky.pdf").rsplit("/", 1)[1]
+    paid = confirm_data(ready, uhrazeno="1", castka="600", **supplier)
+    paid["zpusob_uhrady"] = "karta"
+    assert ready.post(f"/doklady/{first}", data=paid).status_code == 303
+    second = upload(ready, "faktura-radky.pdf").rsplit("/", 1)[1]
+    resp = ready.post(f"/doklady/{second}", data=confirm_data(ready, castka="600", **supplier))
+    assert resp.status_code == 303, resp.text
+    page = ready.get(f"/zakazky/{jid}").text
+    assert "nezapočítává se" in page
+    assert "3\xa0500,00" in page  # 4 100 invoiced - 600 costs, the final invoice not twice
+    assert "nakoupený po poslední faktuře" not in page
+
+
 # -- cash book ------------------------------------------------------------------------
 
 

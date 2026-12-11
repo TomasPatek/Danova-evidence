@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -13,9 +15,11 @@ from app.contacts import KONTAKTY_SCHEMA
 from app.invoices.schemas import InvoiceState
 from app.invoices.service import InvoiceService
 from app.jobs import ZAKAZKY_SCHEMA, JobState, new_job_id
+from app.journal import Journal
 from app.money import format_display_amount, sum_money
 from app.received import ReceivedDocs
 from app.storage import CsvTable, Record
+from app.tax.categories import Direction
 from app.web.forms import parse_date
 from app.web.routes_contacts import contact_choices
 from app.web.security import verify_csrf
@@ -47,7 +51,7 @@ def job_warnings(
         last = max(i["datum_vystaveni"] for i in active)
         later = [
             d
-            for d in docs
+            for d in own_costs(docs)
             if d["kategorie"] in MATERIAL_COLUMNS
             and d["datum_vystaveni"]
             and d["datum_vystaveni"] > last
@@ -61,11 +65,36 @@ def job_warnings(
     return warnings
 
 
-def job_totals(invoices: list[Record], docs: list[Record] | None = None) -> dict[str, Any]:
+def own_costs(docs: list[Record]) -> list[Record]:
+    """Documents that carry a cost of their own.
+
+    A linked document (``navazuje_na``, e.g. the final invoice deducting a paid proforma)
+    only supports the first document's payment, so counting it would double the cost.
+    """
+    return [d for d in docs if not d["navazuje_na"]]
+
+
+def paid_amounts(journal: Journal, docs: list[Record]) -> dict[str, Decimal]:
+    """What the cash book says was really paid for each document (e.g. rounded cash)."""
+    ids = {d["id"] for d in docs}
+    out: dict[str, Decimal] = {}
+    for year in journal.years():
+        for r in journal.entries(year):
+            if r["doklad_id"] in ids and r["smer"] == Direction.EXPENSE:
+                out[r["doklad_id"]] = out.get(r["doklad_id"], Decimal(0)) + r["castka"]
+    return out
+
+
+def job_totals(
+    invoices: list[Record],
+    docs: list[Record] | None = None,
+    paid_docs: Mapping[str, Decimal] | None = None,
+) -> dict[str, Any]:
     active = [i for i in invoices if i["stav"] != InvoiceState.CANCELLED]
     paid = [i for i in active if i["stav"] == InvoiceState.PAID]
     invoiced = sum_money(i["castka"] for i in active)
-    costs = sum_money(d["castka"] for d in docs or [])
+    paid_docs = paid_docs or {}
+    costs = sum_money(paid_docs.get(d["id"], d["castka"]) for d in own_costs(docs or []))
     return {
         "fakturovano": invoiced,
         "uhrazeno": sum_money(i["castka"] for i in paid),
@@ -191,6 +220,8 @@ def _detail(request: Request, job: Record, status_code: int = 200, **ctx: Any) -
     docs = _received(request).for_job(job["id"])
     docs.sort(key=lambda d: d["datum_vystaveni"] or job["datum_zalozeni"])
     contact = request.app.state.storage.table(KONTAKTY_SCHEMA).get(job["kontakt_id"])
+    firma = FirmaConfig.load(request.app.state.settings.firma_path)
+    paid_docs = paid_amounts(Journal(request.app.state.storage, firma), docs)
     return render(
         request,
         "zakazky/detail.html",
@@ -201,7 +232,8 @@ def _detail(request: Request, job: Record, status_code: int = 200, **ctx: Any) -
         states=JobState,
         invoices=invoices,
         docs=docs,
-        totals=job_totals(invoices, docs),
+        paid_docs=paid_docs,
+        totals=job_totals(invoices, docs, paid_docs),
         warnings=job_warnings(job, invoices, docs),
         **ctx,
     )

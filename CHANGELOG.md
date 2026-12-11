@@ -6,6 +6,16 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
 
 ## [Nevydáno]
 
+## [1.4.1] - 2026-12-11
+
+### Opraveno
+
+- Zakázka počítala do přímých nákladů i doklad navazující na jinou platbu (konečnou fakturu
+  s odpočtem zaplacené zálohy), takže materiál byl v nákladech dvakrát. Navazující doklad se
+  teď v seznamu nákladů jen ukáže s poznámkou a nepočítá se; nepočítá se ani do upozornění
+  na materiál nakoupený po poslední faktuře. U zaplacených dokladů se počítá skutečně
+  zaplacená částka z peněžního deníku (např. hotovost zaokrouhlená na celé koruny).
+
 ## [1.4.0] - 2026-12-02
 
 ### Přidáno
@@ -182,7 +192,8 @@ faktur s více řádky z Air Bank přibude v další verzi.
   - Dokumentace: instalace, konfigurace, zálohování, aktualizace, formát CSV (generovaný z kódu),
     CONTRIBUTING, SECURITY, šablony issues a pull requestů.
 
-[Nevydáno]: https://github.com/TomasPatek/Danova-evidence/compare/v1.4.0...HEAD
+[Nevydáno]: https://github.com/TomasPatek/Danova-evidence/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/TomasPatek/Danova-evidence/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/TomasPatek/Danova-evidence/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/TomasPatek/Danova-evidence/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/TomasPatek/Danova-evidence/compare/v1.2.1...v1.2.2

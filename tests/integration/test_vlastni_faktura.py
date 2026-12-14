@@ -89,6 +89,33 @@ def test_take_over_flow(ready: TestClient) -> None:
     assert ready.get(location).status_code == 404  # gone from the queue
 
 
+def test_taken_over_invoice_can_be_assigned_to_job(ready: TestClient) -> None:
+    location = upload(ready)
+    ready.post(f"{location}/prevzit", data=take_over_data(ready))
+    kontakt = ready.get("/faktury/20260042").text.split('href="/kontakty/')[1].split('"')[0]
+    resp = ready.post(
+        "/zakazky/nova",
+        data={
+            "csrf_token": token(ready),
+            "kontakt_id": kontakt,
+            "nazev": "Pračka",
+            "adresa_realizace": "",
+            "stav": "dokončeno",
+            "datum_zalozeni": "2026-11-01",
+            "datum_dokonceni": "2026-11-04",
+            "poznamka": "",
+        },
+    )
+    jid = resp.headers["location"].rsplit("/", 1)[1]
+    resp = ready.post(
+        "/faktury/20260042/zakazka", data={"csrf_token": token(ready), "zakazka_id": jid}
+    )
+    assert resp.status_code == 303
+    assert "20260042" in ready.get(f"/zakazky/{jid}").text
+    assert "vyfakturováno" in ready.get(f"/zakazky/{jid}").text
+    assert ready.get("/faktury/20260042/pdf").content == FIXTURE.read_bytes()
+
+
 def test_payment_waiting_in_bank_is_matched_on_take_over(ready: TestClient) -> None:
     data = (AIRBANK / "prichozi-uhrada.eml").read_bytes()
     data = data.replace(b"20260001", b"20260042").replace(b"4 100,00", b"1 250,00")

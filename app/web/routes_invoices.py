@@ -258,8 +258,19 @@ def _detail(request: Request, cislo: str, status_code: int = 200, **ctx: Any) ->
         mail_ready=mailer.configured,
         methods=PaymentMethod,
         journal_rows=Journal(request.app.state.storage, view.firma).for_document(cislo),
+        customer_jobs=_customer_jobs(request, view.invoice["kontakt_id"]),
         **ctx,
     )
+
+
+def _customer_jobs(request: Request, kontakt_id: str) -> list[Record]:
+    jobs = [
+        j
+        for j in request.app.state.storage.table(ZAKAZKY_SCHEMA).all()
+        if j["kontakt_id"] == kontakt_id
+    ]
+    jobs.sort(key=lambda j: j["id"], reverse=True)
+    return jobs
 
 
 @router.get("/{cislo}")
@@ -420,6 +431,17 @@ def invoice_unpaid(request: Request, cislo: str) -> Response:
     except InvoiceError as exc:
         return _detail(request, cislo, status_code=400, errors=[str(exc)])
     return RedirectResponse(f"/faktury/{cislo}", status_code=303)
+
+
+@router.post("/{cislo}/zakazka")
+async def invoice_assign_job(request: Request, cislo: str) -> Response:
+    form = await request.form()
+    _view(request, cislo)
+    try:
+        _service(request).assign_job(cislo, str(form.get("zakazka_id", "")).strip())
+    except InvoiceError as exc:
+        return _detail(request, cislo, status_code=400, errors=[str(exc)])
+    return RedirectResponse(f"/faktury/{cislo}?zakazka=1", status_code=303)
 
 
 @router.post("/{cislo}/storno")

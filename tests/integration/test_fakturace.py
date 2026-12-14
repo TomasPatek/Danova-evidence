@@ -412,6 +412,46 @@ def test_pay_unpay_and_cancel(ready: TestClient) -> None:
     assert issue(ready, cid) == f"{TODAY.year}0002"
 
 
+def test_assign_job_to_paid_invoice(ready: TestClient) -> None:
+    cid = new_contact(ready)
+    jid = new_job(ready, cid)
+    first = issue(ready, cid)
+    second = issue(ready, cid, jid)
+    for cislo in (first, second):
+        resp = ready.post(
+            f"/faktury/{cislo}/uhrazena",
+            data={"csrf_token": token(ready), "datum_uhrady": TODAY.isoformat()},
+        )
+        assert resp.status_code == 303
+    detail = ready.get(f"/faktury/{first}").text
+    assert f'action="/faktury/{first}/zakazka"' in detail
+    assert f'<option value="{jid}">' in detail
+    resp = ready.post(
+        f"/faktury/{first}/zakazka", data={"csrf_token": token(ready), "zakazka_id": jid}
+    )
+    assert resp.status_code == 303
+    assert resp.headers["location"] == f"/faktury/{first}?zakazka=1"
+    job_page = ready.get(f"/zakazky/{jid}").text
+    assert first in job_page and second in job_page
+    assert "8\xa0200,00" in job_page  # both invoices counted
+    assert "uhrazeno" in job_page
+    # A third invoice for the paid job reopens it.
+    issue(ready, cid, jid)
+    assert "vyfakturováno" in ready.get(f"/zakazky/{jid}").text
+
+
+def test_assign_job_of_other_customer_is_refused(ready: TestClient) -> None:
+    cid = new_contact(ready)
+    other = new_contact(ready, nazev="Jiný zákazník")
+    jid = new_job(ready, other)
+    cislo = issue(ready, cid)
+    resp = ready.post(
+        f"/faktury/{cislo}/zakazka", data={"csrf_token": token(ready), "zakazka_id": jid}
+    )
+    assert resp.status_code == 400
+    assert "jinému zákazníkovi" in resp.text
+
+
 def test_overdue_invoice_on_dashboard(ready: TestClient) -> None:
     cid = new_contact(ready)
     past = TODAY - timedelta(days=30)

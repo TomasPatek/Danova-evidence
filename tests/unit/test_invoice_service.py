@@ -352,6 +352,70 @@ def test_update_moves_invoice_between_jobs(svc: InvoiceService, storage: Storage
     assert jobs.get("Z2026-002")["stav"] == "vyfakturováno"  # type: ignore[index]
 
 
+def test_new_invoice_reopens_paid_job(svc: InvoiceService, storage: Storage) -> None:
+    jobs = storage.table(ZAKAZKY_SCHEMA)
+    a = svc.issue(draft(zakazka="Z2026-001"))
+    svc.mark_paid(a["cislo"], date(2026, 2, 20), today=date(2026, 3, 1))
+    assert jobs.get("Z2026-001")["stav"] == "uhrazeno"  # type: ignore[index]
+    svc.issue(draft(zakazka="Z2026-001"))
+    assert jobs.get("Z2026-001")["stav"] == "vyfakturováno"  # type: ignore[index]
+
+
+def test_imported_invoice_reopens_paid_job(svc: InvoiceService, storage: Storage) -> None:
+    jobs = storage.table(ZAKAZKY_SCHEMA)
+    a = svc.issue(draft(zakazka="Z2026-001"))
+    svc.mark_paid(a["cislo"], date(2026, 2, 20), today=date(2026, 3, 1))
+    svc.import_external("20260050", draft(zakazka="Z2026-001"), b"%PDF-1.4", "Air Bank")
+    assert jobs.get("Z2026-001")["stav"] == "vyfakturováno"  # type: ignore[index]
+
+
+def test_assign_job_to_paid_invoice(svc: InvoiceService, storage: Storage) -> None:
+    jobs = storage.table(ZAKAZKY_SCHEMA)
+    inv = svc.issue(draft())
+    svc.mark_paid(inv["cislo"], date(2026, 2, 20), today=date(2026, 3, 1))
+    record = svc.assign_job(inv["cislo"], "Z2026-001")
+    assert record["zakazka_id"] == "Z2026-001"
+    assert record["stav"] == "uhrazena"
+    assert jobs.get("Z2026-001")["stav"] == "uhrazeno"  # type: ignore[index]
+    assert [i["cislo"] for i in svc.job_invoices("Z2026-001")] == [inv["cislo"]]
+
+
+def test_assign_job_keeps_pdf_and_amount(svc: InvoiceService, storage: Storage) -> None:
+    inv = svc.import_external("20260050", draft(), b"%PDF-1.4 original", "Air Bank")
+    svc.assign_job(inv["cislo"], "Z2026-001")
+    assert svc.pdf_path(inv).read_bytes() == b"%PDF-1.4 original"
+    assert svc.get(inv["cislo"])["castka"] == inv["castka"]  # type: ignore[index]
+    assert storage.table(ZAKAZKY_SCHEMA).get("Z2026-001")["stav"] == "vyfakturováno"  # type: ignore[index]
+
+
+def test_assign_job_moves_and_releases(svc: InvoiceService, storage: Storage) -> None:
+    jobs = storage.table(ZAKAZKY_SCHEMA)
+    jobs.insert(job("Z2026-002", stav="dokončeno"))
+    a = svc.issue(draft(zakazka="Z2026-001"))
+    b = svc.issue(draft(zakazka="Z2026-001"))
+    svc.mark_paid(a["cislo"], date(2026, 2, 20), today=date(2026, 3, 1))
+    # Moving away the unpaid one leaves only paid invoices -> paid.
+    svc.assign_job(b["cislo"], "Z2026-002")
+    assert jobs.get("Z2026-001")["stav"] == "uhrazeno"  # type: ignore[index]
+    assert jobs.get("Z2026-002")["stav"] == "vyfakturováno"  # type: ignore[index]
+    # Removing the job altogether: the job has no invoice left -> done.
+    svc.assign_job(b["cislo"], "")
+    assert jobs.get("Z2026-002")["stav"] == "dokončeno"  # type: ignore[index]
+    assert svc.get(b["cislo"])["zakazka_id"] == ""  # type: ignore[index]
+
+
+def test_assign_job_errors(svc: InvoiceService, storage: Storage) -> None:
+    storage.table(ZAKAZKY_SCHEMA).insert(job("Z2026-002", kontakt="K0002"))
+    inv = svc.issue(draft())
+    with pytest.raises(InvoiceError, match="neexistuje"):
+        svc.assign_job(inv["cislo"], "Z2026-999")
+    with pytest.raises(InvoiceError, match="jinému zákazníkovi"):
+        svc.assign_job(inv["cislo"], "Z2026-002")
+    svc.cancel(inv["cislo"], "Omyl")
+    with pytest.raises(InvoiceError, match="Stornovanou"):
+        svc.assign_job(inv["cislo"], "Z2026-001")
+
+
 def test_draft_of_round_trips(svc: InvoiceService) -> None:
     original = draft(poznamka="Pozn.")
     inv = svc.issue(original)

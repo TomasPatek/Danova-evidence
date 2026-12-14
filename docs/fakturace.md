@@ -33,6 +33,8 @@ Uložený kontakt funguje i bez internetu. Údaje z ARES aktualizujete tlačítk
 3. Stav měňte podle průběhu: poptávka → rozpracováno → dokončeno.
 
 Na stav *vyfakturováno* a *uhrazeno* přepne zakázku aplikace sama podle jejích faktur.
+Zakázka může mít faktur víc (třeba zálohu a doplatek): *uhrazeno* je, až když jsou zaplacené
+všechny nestornované. Nová faktura k uhrazené zakázce ji vrátí na *vyfakturováno*.
 Dokončená zakázka bez faktury se zobrazí na *Přehledu* jako upozornění.
 
 ### 3. Vystavte fakturu
@@ -58,7 +60,18 @@ popořadě. Smazat fakturu nejde, jen stornovat.
 Datum vystavení musí zůstat ve stejném roce a mezi daty předchozí a následující faktury.
 Každá změna se zapíše do `audit.csv` i s původní hodnotou.
 
-### 3b. Faktury vystavené v Air Bank
+### 3b. Přiřaďte fakturu k zakázce dodatečně
+
+Funguje u každé nestornované faktury, i u uhrazené a převzaté z Air Bank.
+
+1. V detailu faktury v části *Údaje* vyberte v poli *Zakázka* zakázku stejného odběratele
+   (nebo *bez zakázky*).
+2. Klikněte na *Změnit zakázku*.
+
+Mění se jen přiřazení: číslo, částka, úhrada ani PDF faktury zůstávají, jak byly vystaveny.
+Stav zakázky se přepočítá podle jejích faktur, u zakázky, ze které faktura odešla, také.
+
+### 3c. Faktury vystavené v Air Bank
 
 Fakturu vystavenou v internetovém bankovnictví Air Bank přepošlete na fakturační schránku
 (nebo ji nahrajte v *Doklady*). Aplikace ji pozná podle vašeho IČO jako dodavatele a platby
@@ -115,4 +128,6 @@ v Air Bank a převezměte znovu (původní nejdřív stornujte).
 - **QR kód na faktuře chybí:** v nastavení chybí bankovní účet (IBAN), nebo je faktura stornovaná.
 - **Fakturu jsem vystavil omylem:** stornujte ji. Smazat ji nejde, řada čísel musí zůstat bez děr.
 - **U faktury chybí tlačítko Upravit:** faktura je uhrazená nebo stornovaná. U uhrazené nejdřív
-  použijte *Zrušit úhradu*.
+  použijte *Zrušit úhradu*. Jen zakázku změníte i bez toho (krok 3b).
+- **Zakázka chybí v nabídce u faktury:** patří jinému zákazníkovi. Fakturu lze přiřadit jen
+  k zakázce jejího odběratele.

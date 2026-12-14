@@ -245,11 +245,7 @@ class InvoiceService:
                 }
             )
         if draft.zakazka_id:
-            self._set_job_state(
-                draft.zakazka_id,
-                JobState.INVOICED,
-                only_from=(JobState.INQUIRY, JobState.IN_PROGRESS, JobState.DONE),
-            )
+            self._attach_job(draft.zakazka_id)
         if render_pdf is not None:
             record = self.write_pdf(record, render_pdf)
         return record
@@ -336,19 +332,9 @@ class InvoiceService:
             )
         old_job = invoice["zakazka_id"]
         if old_job and old_job != draft.zakazka_id:
-            active = [i for i in self.job_invoices(old_job) if i["stav"] != InvoiceState.CANCELLED]
-            if not active:
-                self._set_job_state(
-                    old_job, JobState.DONE, only_from=(JobState.INVOICED, JobState.PAID)
-                )
-            else:
-                self._sync_job_after_payment(old_job)
+            self._release_job(old_job)
         if draft.zakazka_id:
-            self._set_job_state(
-                draft.zakazka_id,
-                JobState.INVOICED,
-                only_from=(JobState.INQUIRY, JobState.IN_PROGRESS, JobState.DONE, JobState.PAID),
-            )
+            self._attach_job(draft.zakazka_id)
         if render_pdf is not None:
             record = self.write_pdf(record, render_pdf)
         return record
@@ -406,11 +392,7 @@ class InvoiceService:
         atomic_write_bytes(path, pdf)
         record = invoices.update(cislo, {"soubor_pdf": f"doklady/{path.name}"})
         if draft.zakazka_id:
-            self._set_job_state(
-                draft.zakazka_id,
-                JobState.INVOICED,
-                only_from=(JobState.INQUIRY, JobState.IN_PROGRESS, JobState.DONE),
-            )
+            self._attach_job(draft.zakazka_id)
         return record
 
     def write_pdf(self, invoice: Record, render_pdf: PdfRenderer) -> Record:
@@ -560,6 +542,47 @@ class InvoiceService:
 
     def job_invoices(self, job_id: str) -> list[Record]:
         return [i for i in self.all_invoices() if i["zakazka_id"] == job_id]
+
+    def assign_job(self, cislo: str, job_id: str) -> Record:
+        """Attach the invoice to another job (or none) without touching anything else.
+
+        Works for paid and taken-over invoices too; the number, amount and PDF stay as issued.
+        """
+        invoice = self._require(cislo)
+        if invoice["stav"] == InvoiceState.CANCELLED:
+            raise InvoiceError("Stornovanou fakturu nejde přiřadit k zakázce.")
+        if job_id:
+            job = self.storage.table(ZAKAZKY_SCHEMA).get(job_id)
+            if job is None:
+                raise InvoiceError("Zakázka neexistuje.")
+            if job["kontakt_id"] != invoice["kontakt_id"]:
+                raise InvoiceError("Zakázka patří jinému zákazníkovi.")
+        old_job = invoice["zakazka_id"]
+        if old_job == job_id:
+            return invoice
+        record = self._table_for(cislo).update(cislo, {"zakazka_id": job_id})
+        if old_job:
+            self._release_job(old_job)
+        if job_id:
+            self._attach_job(job_id)
+        return record
+
+    def _attach_job(self, job_id: str) -> None:
+        """A job got an invoice: it is invoiced, or paid if all its invoices are paid."""
+        self._set_job_state(
+            job_id,
+            JobState.INVOICED,
+            only_from=(JobState.INQUIRY, JobState.IN_PROGRESS, JobState.DONE, JobState.PAID),
+        )
+        self._sync_job_after_payment(job_id)
+
+    def _release_job(self, job_id: str) -> None:
+        """A job lost an invoice: back to done if none is left, paid if the rest is paid."""
+        active = [i for i in self.job_invoices(job_id) if i["stav"] != InvoiceState.CANCELLED]
+        if not active:
+            self._set_job_state(job_id, JobState.DONE, only_from=(JobState.INVOICED, JobState.PAID))
+        else:
+            self._sync_job_after_payment(job_id)
 
     def _sync_job_after_payment(self, job_id: str) -> None:
         if not job_id:

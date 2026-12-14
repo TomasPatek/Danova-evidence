@@ -6,6 +6,17 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
 
 ## [Nevydáno]
 
+### Přidáno
+
+- Změna zakázky u vydané faktury přímo v jejím detailu (část *Údaje*), i u uhrazené faktury
+  a faktury převzaté z Air Bank, které upravit nejdou. Mění se jen přiřazení, číslo, částka
+  ani PDF faktury ne; stav původní i nové zakázky se přepočítá.
+
+### Opraveno
+
+- Nová (nebo převzatá) faktura k už uhrazené zakázce nechávala zakázku ve stavu *uhrazeno*,
+  přestože měla nezaplacenou fakturu. Teď se vrátí na *vyfakturováno*.
+
 ## [1.4.1] - 2026-12-11
 
 ### Opraveno

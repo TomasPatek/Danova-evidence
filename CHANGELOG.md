@@ -6,6 +6,8 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
 
 ## [Nevydáno]
 
+## [1.5.0] - 2026-12-14
+
 ### Přidáno
 
 - Změna zakázky u vydané faktury přímo v jejím detailu (část *Údaje*), i u uhrazené faktury
@@ -203,7 +205,8 @@ faktur s více řádky z Air Bank přibude v další verzi.
   - Dokumentace: instalace, konfigurace, zálohování, aktualizace, formát CSV (generovaný z kódu),
     CONTRIBUTING, SECURITY, šablony issues a pull requestů.
 
-[Nevydáno]: https://github.com/TomasPatek/Danova-evidence/compare/v1.4.1...HEAD
+[Nevydáno]: https://github.com/TomasPatek/Danova-evidence/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/TomasPatek/Danova-evidence/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/TomasPatek/Danova-evidence/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/TomasPatek/Danova-evidence/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/TomasPatek/Danova-evidence/compare/v1.2.2...v1.3.0

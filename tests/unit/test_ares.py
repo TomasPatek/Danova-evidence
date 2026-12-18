@@ -82,3 +82,21 @@ def test_garbage_json_raises_unavailable() -> None:
 def test_live_lookup() -> None:
     subj = HttpAresClient().lookup("00006947")
     assert subj is not None and subj.nazev == "Ministerstvo financí"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        [],
+        None,
+        "chyba",
+        {"ico": "00006947", "obchodniJmeno": "X", "sidlo": "Letenská 15"},
+        {"ico": "00006947", "obchodniJmeno": "X", "sidlo": ["Letenská 15"]},
+        {"ico": "00006947", "obchodniJmeno": "X", "datumAktualizace": 20270101},
+        {"ico": None, "obchodniJmeno": "X"},
+    ],
+)
+def test_malformed_response_means_unavailable(body: object) -> None:
+    client = client_for(lambda r: httpx.Response(200, json=body))
+    with pytest.raises(AresUnavailable):
+        client.lookup("00006947")

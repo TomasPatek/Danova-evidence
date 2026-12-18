@@ -65,8 +65,16 @@ def _city(sidlo: dict[str, Any]) -> str:
     return obec
 
 
-def parse_subject(data: dict[str, Any]) -> AresSubjekt:
+def parse_subject(data: Any) -> AresSubjekt:
+    """Parse the JSON body; anything not shaped like a subject raises ValueError."""
+    if not isinstance(data, dict):
+        raise ValueError(f"expected an object, got {type(data).__name__}")
     sidlo = data.get("sidlo") or {}
+    if not isinstance(sidlo, dict):
+        raise ValueError(f"sidlo: expected an object, got {type(sidlo).__name__}")
+    for key in ("ico", "obchodniJmeno"):
+        if not isinstance(data.get(key), str | int) or not str(data[key]).strip():
+            raise ValueError(f"{key} missing")
     updated = data.get("datumAktualizace")
     return AresSubjekt(
         ico=str(data["ico"]),
@@ -104,5 +112,6 @@ class HttpAresClient:
             raise AresUnavailable(f"ARES vrátil chybu {resp.status_code}")
         try:
             return parse_subject(resp.json())
-        except (ValueError, KeyError, TypeError) as exc:
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            log.warning("ARES returned an unexpected response: %s", exc)
             raise AresUnavailable("ARES vrátil neočekávanou odpověď") from exc

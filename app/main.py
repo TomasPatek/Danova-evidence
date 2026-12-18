@@ -22,7 +22,7 @@ from app.config import ConfigError, FirmaConfig, Settings
 from app.mail.imap import ImapMailbox
 from app.mail.scheduler import MailboxFactory, start_scheduler
 from app.mail.smtp import MailSender, SmtpSender
-from app.storage import LockedYearError, Storage
+from app.storage import InvalidYearError, LockedYearError, Storage
 from app.web import (
     routes_auth,
     routes_backup,
@@ -126,6 +126,16 @@ def create_app(
     @app.exception_handler(LockedYearError)
     async def locked_year(request: Request, exc: LockedYearError) -> Response:
         return render(request, "chyba.html", status_code=409, message=str(exc), code=409)
+
+    @app.exception_handler(InvalidYearError)
+    async def invalid_year(request: Request, exc: InvalidYearError) -> Response:
+        return render(
+            request,
+            "chyba.html",
+            status_code=404,
+            message="Stránka nebo záznam neexistuje.",
+            code=404,
+        )
 
     @app.exception_handler(ConfigError)
     async def config_error(request: Request, exc: ConfigError) -> Response:

@@ -15,7 +15,7 @@ from app.invoices.schemas import FAKTURY_SCHEMA, POLOZKY_SCHEMA
 from app.invoices.service import DraftLine, InvoiceDraft, InvoiceError, InvoiceService
 from app.jobs import ZAKAZKY_SCHEMA
 from app.journal import Journal
-from app.storage import Storage
+from app.storage import LockedYearError, Storage
 from app.storage.csvformat import parse_csv
 
 D = Decimal
@@ -499,7 +499,7 @@ def booked(storage: Storage, firma: FirmaConfig) -> InvoiceService:
 def test_partly_paid_invoice_cannot_be_cancelled(booked: InvoiceService) -> None:
     cislo = booked.issue(draft())["cislo"]
     booked.mark_paid(cislo, date(2026, 2, 12), today=date(2026, 3, 1), amount=D("1000"))
-    with pytest.raises(InvoiceError, match="zaplaceno 1000"):
+    with pytest.raises(InvoiceError, match="zaplaceno 1\xa0000,00"):
         booked.cancel(cislo, "chyba")
     assert booked.get(cislo)["stav"] == "vystavena"  # type: ignore[index]
 
@@ -569,3 +569,28 @@ def test_changed_number_format_is_a_user_error(storage: Storage, firma: FirmaCon
     firma.fakturace.format_cisla = "RRRRNNN"
     with pytest.raises(InvoiceError, match="číselné"):
         InvoiceService(storage, firma).issue(draft())
+
+
+def test_job_change_of_locked_year_invoice_moves_nothing(
+    booked: InvoiceService, storage: Storage
+) -> None:
+    storage.table(ZAKAZKY_SCHEMA).insert(job("Z2026-002"))
+    cislo = booked.issue(draft(zakazka="Z2026-001"))["cislo"]
+    booked.mark_paid(cislo, date(2026, 2, 12), today=date(2026, 3, 1))
+    storage.set_locked(2026, True)
+    with pytest.raises(LockedYearError):
+        booked.assign_job(cislo, "Z2026-002")
+    rows = Journal(storage, booked.firma).for_document(cislo)
+    assert [r["zakazka_id"] for r in rows] == ["Z2026-001"]
+
+
+def test_payment_of_cancelled_invoice_can_be_removed(
+    booked: InvoiceService, storage: Storage
+) -> None:
+    # Possible with data from before 1.6, when a partly paid invoice could be cancelled.
+    cislo = booked.issue(draft())["cislo"]
+    booked.mark_paid(cislo, date(2026, 2, 12), today=date(2026, 3, 1), amount=D("1000"))
+    booked._table_for(cislo).update(cislo, {"stav": "stornovana", "duvod_storna": "chyba"})
+    inv = booked.mark_unpaid(cislo)
+    assert inv["stav"] == "stornovana"
+    assert Journal(storage, booked.firma).for_document(cislo) == []

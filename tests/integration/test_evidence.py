@@ -497,3 +497,71 @@ def test_second_document_of_one_payment_is_linked(ready: TestClient) -> None:
     resp = ready.post(f"/doklady/{second}/navazat", data={"csrf_token": token(ready), "k": first})
     assert resp.status_code == 303
     assert "patří ke stejné platbě jako" in ready.get(f"/doklady/{second}").text
+
+
+# -- partial payments, odd years (audit 2026-12) ----------------------------------------
+
+
+def test_partial_payment_by_hand_is_visible(ready: TestClient) -> None:
+    cid = new_contact(ready)
+    cislo = issue(ready, cid)  # 4 100 Kč
+    resp = ready.post(
+        f"/faktury/{cislo}/uhrazena",
+        data={
+            "csrf_token": token(ready),
+            "datum_uhrady": TODAY.isoformat(),
+            "zpusob_uhrady": "hotovost",
+            "castka": "1 000",
+        },
+    )
+    assert resp.status_code == 303
+    page = ready.get(f"/faktury/{cislo}").text
+    assert "Zaplaceno <strong>1\xa0000,00\xa0Kč</strong>" in page
+    assert "zbývá <strong>3\xa0100,00\xa0Kč</strong>" in page
+    assert "Zrušit úhradu" in page and "Stornovat ji jde až po zrušení úhrady" in page
+    assert "3\xa0100,00" in ready.get("/").text  # dashboard: only the rest is owed
+    assert "zbývá 3\xa0100,00" in ready.get("/faktury").text
+    ready.post(f"/faktury/{cislo}/neuhrazena", data={"csrf_token": token(ready)})
+    assert "Zaplaceno" not in ready.get(f"/faktury/{cislo}").text
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/faktury/00010001",
+        "/doklady/PD0001-001",
+        "/banka/BP0001-0001/parovat",
+        "/faktury?rok=²",
+        "/denik?rok=²&mesic=²",
+        "/denik?rok=2100",
+        "/prehledy?rok=9999",
+        "/prehledy/9999.md",
+    ],
+)
+def test_odd_years_never_give_server_error(ready: TestClient, path: str) -> None:
+    resp = ready.get(path)
+    assert resp.status_code in (200, 303, 404, 405), (path, resp.status_code)
+
+
+def test_evidence_start_must_be_sensible(ready: TestClient) -> None:
+    for start in ("0001-01-01", "1999-12-31", f"{TODAY.year + 2}-01-01"):
+        resp = ready.post(
+            "/pruvodce/evidence",
+            data={"csrf_token": token(ready), "zacatek": start, "hotovost": "0", "banka": "0"},
+        )
+        assert resp.status_code == 400, start
+    assert ready.get("/denik").status_code == 200
+
+
+def test_evidence_settings_of_locked_year_cannot_change(ready: TestClient) -> None:
+    ready.post("/nastaveni/zamek", data={"csrf_token": token(ready), "rok": "2026"})
+    resp = ready.post(
+        "/pruvodce/evidence",
+        data={
+            "csrf_token": token(ready),
+            "zacatek": "2026-01-01",
+            "hotovost": "5000",
+            "banka": "50000",
+        },
+    )
+    assert resp.status_code == 400 and "uzamčený" in resp.text

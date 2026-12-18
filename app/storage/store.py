@@ -11,6 +11,21 @@ from app.storage.csvformat import TableSchema
 from app.storage.table import CsvTable
 
 _YEAR_RE = re.compile(r"^\d{4}$")
+# Years the app keeps records for; anything else is a typo or a crafted id.
+MIN_YEAR = 1900
+MAX_YEAR = 2100
+
+
+class InvalidYearError(ValueError):
+    """A year outside the records (e.g. from a mistyped id); shown as "not found"."""
+
+    def __init__(self, year: object) -> None:
+        super().__init__(f"neplatný rok: {year}")
+
+
+def valid_year(year: object) -> bool:
+    text = str(year)
+    return bool(_YEAR_RE.match(text)) and text.isascii() and MIN_YEAR <= int(text) <= MAX_YEAR
 
 
 LOCK_MARKER = ".uzamceno"
@@ -44,8 +59,8 @@ class Storage:
         """Global table (``kontakty.csv``) or per-year one (``2026/denik.csv``)."""
         guard = None
         if year is not None:
-            if not _YEAR_RE.match(str(year)):
-                raise ValueError(f"neplatný rok: {year}")
+            if not valid_year(year):
+                raise InvalidYearError(year)
             rel = f"{year}/{schema.name}"
             guard = self._guard(int(year), LOCK_EXEMPT.get(schema.name, frozenset()))
         else:

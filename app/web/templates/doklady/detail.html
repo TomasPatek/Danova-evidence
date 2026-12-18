@@ -92,14 +92,14 @@
         {% if d.stav != "uhrazen" %}
         <label class="choice"><input type="checkbox" name="uhrazeno" value="1" {{ 'checked' if d.datum_uhrady }}> Už je zaplaceno</label>
         <label>Datum úhrady
-          <input type="date" name="datum_uhrady" value="{{ d.datum_uhrady or today.isoformat() }}" max="{{ today.isoformat() }}">
+          <input type="date" name="datum_uhrady" value="{{ d.datum_uhrady if d.datum_uhrady and d.datum_uhrady <= today else today.isoformat() }}" max="{{ today.isoformat() }}">
         </label>
         <label>Kód transakce <span class="muted">(z notifikace banky, nepovinné)</span>
           <input type="text" name="kod_transakce" value="{{ d.kod_transakce or '' }}" maxlength="40" autocomplete="off">
         </label>
         <p class="muted">Hotově = výdaj z pokladny (doklad VPD), ostatní = výdaj z účtu. Kód transakce je u platby z účtu číslem dokladu v deníku.</p>
         {% else %}
-        <p>Uhrazeno {{ d.datum_uhrady | cz_date }} ({{ d.zpusob_uhrady }}){% for r in journal_rows %}, v deníku jako <a href="/denik?rok={{ r.datum_uhrady.year }}">{{ r.cislo_dokladu }}</a>{% endfor %}. Změnu úhrady provedete tlačítkem níže.</p>
+        <p>Uhrazeno {{ d.datum_uhrady | cz_date }} ({{ d.zpusob_uhrady }}){% for r in journal_rows %}, v deníku jako <a href="/denik?rok={{ r.datum_uhrady.year }}#{{ r.id }}">{{ r.cislo_dokladu }}</a>{% else %}; úhrada je před začátkem evidence, v peněžním deníku proto není{% endfor %}. Změnu úhrady provedete tlačítkem níže.</p>
         <input type="hidden" name="uhrazeno" value="1"><input type="hidden" name="datum_uhrady" value="{{ d.datum_uhrady }}">
         {% for r in journal_rows %}{% if r.ucet == "banka" and r.cislo_dokladu != d.id %}<input type="hidden" name="kod_transakce" value="{{ r.cislo_dokladu }}">{% endif %}{% endfor %}
         {% endif %}

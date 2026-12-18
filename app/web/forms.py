@@ -7,6 +7,8 @@ from datetime import date
 
 from starlette.datastructures import FormData, UploadFile
 
+from app.storage.store import MAX_YEAR, MIN_YEAR, valid_year
+
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PSC_RE = re.compile(r"^\d{3} ?\d{2}$")
 DIC_RE = re.compile(r"^[A-Z]{2}[0-9A-Z]{2,12}$")
@@ -19,10 +21,20 @@ def parse_date(text: str, label: str, errors: list[str], required: bool = True) 
             errors.append(f"Vyplňte {label}.")
         return None
     try:
-        return date.fromisoformat(text)
+        value = date.fromisoformat(text)
     except ValueError:
         errors.append(f"{label[0].upper()}{label[1:]} nemá platný tvar.")
         return None
+    if not MIN_YEAR <= value.year <= MAX_YEAR:
+        errors.append(f"{label[0].upper()}{label[1:]} má nesmyslný rok {value.year}.")
+        return None
+    return value
+
+
+def parse_year(text: str) -> int | None:
+    """A year from a query string (``?rok=2026``); None for anything else."""
+    text = text.strip()
+    return int(text) if valid_year(text) else None
 
 
 async def read_upload(form: FormData, name: str, limit: int, errors: list[str]) -> bytes | None:

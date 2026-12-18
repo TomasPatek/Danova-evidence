@@ -17,7 +17,7 @@ from app.invoices.service import OPEN_STATES, InvoiceService
 from app.jobs import ZAKAZKY_SCHEMA, JobState
 from app.journal import Journal
 from app.mail.fetch import MailProcessor
-from app.money import sum_money
+from app.money import ZERO, sum_money
 from app.received import DocState, ReceivedDocs
 from app.storage import Record
 from app.web.branding import logo_path, theme_path
@@ -53,6 +53,7 @@ def _overview(request: Request, firma: FirmaConfig) -> dict[str, Any]:
     today = date.today()
     invoices = svc.all_invoices()
     unpaid = [i for i in invoices if i["stav"] in OPEN_STATES]
+    paid = svc.paid_amounts()
     overdue = [i for i in unpaid if i["datum_splatnosti"] < today]
     this_year = [
         i
@@ -74,7 +75,10 @@ def _overview(request: Request, firma: FirmaConfig) -> dict[str, Any]:
     journal = Journal(request.app.state.storage, firma)
     report = journal.et_report(today.year) if journal.ready else None
     return {
-        "unpaid_sum": sum_money(i["castka"] for i in unpaid),
+        # Partial payments are already in the cash book: only the rest is owed.
+        "unpaid_sum": sum_money(
+            max(i["castka"] - paid.get(i["cislo"], ZERO), ZERO) for i in unpaid
+        ),
         "unpaid_count": len(unpaid),
         "overdue": sorted(overdue, key=lambda i: i["datum_splatnosti"]),
         "invoiced_year": sum_money(i["castka"] for i in this_year),

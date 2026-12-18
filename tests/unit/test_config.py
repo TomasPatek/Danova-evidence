@@ -72,3 +72,8 @@ def test_valid_config_round_trips(tmp_path: Path) -> None:
     cfg.aplikace.pruvodce_dokoncen = True
     cfg.save(path)
     assert FirmaConfig.load(path) == cfg
+
+
+def test_backup_time_can_be_a_full_hour(tmp_path: Path) -> None:
+    # Worked before 1.6 (BACKUP_TIME=3); must not stop the app from starting now.
+    assert _settings(tmp_path, backup_time="3").backup_hour_minute == (3, 0)

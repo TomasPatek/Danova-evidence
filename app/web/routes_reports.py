@@ -23,9 +23,10 @@ from app.assets import (
 )
 from app.config import FirmaConfig
 from app.money import format_display_amount, parse_user_amount
+from app.storage import InvalidYearError, valid_year
 from app.tax.annual import annual_report, to_markdown
 from app.tax.depreciation import GROUPS, DepreciationError, Method
-from app.web.forms import parse_date
+from app.web.forms import parse_date, parse_year
 from app.web.security import verify_csrf
 from app.web.templating import render
 
@@ -42,7 +43,7 @@ def _assets(request: Request) -> AssetBook:
 
 @router.get("/majetek")
 def asset_list(request: Request, rok: str = "") -> Response:
-    year = int(rok) if rok.isdigit() else date.today().year
+    year = parse_year(rok) or date.today().year
     book = _assets(request)
     rows = []
     for a in book.all():
@@ -207,7 +208,7 @@ def asset_interrupt(request: Request, asset_id: str, year: int) -> Response:
 
 
 def _year(rok: str) -> int:
-    return int(rok) if rok.isdigit() else date.today().year
+    return parse_year(rok) or date.today().year
 
 
 @router.get("/prehledy")
@@ -226,6 +227,8 @@ def report_page(request: Request, rok: str = "") -> Response:
 
 @router.get("/prehledy/{year}.md")
 def report_markdown(request: Request, year: int) -> Response:
+    if not valid_year(year):
+        raise InvalidYearError(year)
     firma = FirmaConfig.load(request.app.state.settings.firma_path)
     text = to_markdown(annual_report(request.app.state.storage, firma, year), firma)
     return Response(
@@ -237,6 +240,8 @@ def report_markdown(request: Request, year: int) -> Response:
 
 @router.get("/prehledy/{year}.pdf")
 def report_pdf(request: Request, year: int) -> Response:
+    if not valid_year(year):
+        raise InvalidYearError(year)
     firma = FirmaConfig.load(request.app.state.settings.firma_path)
     report = annual_report(request.app.state.storage, firma, year)
     env = Environment(loader=FileSystemLoader(TEMPLATE_DIR), autoescape=select_autoescape(["html"]))
@@ -259,9 +264,8 @@ def report_pdf(request: Request, year: int) -> Response:
 async def year_lock(request: Request) -> Response:
     form = await _form(request)
     storage = request.app.state.storage
-    try:
-        year = int(form.get("rok", ""))
-    except ValueError:
+    year = parse_year(form.get("rok", ""))
+    if year is None:
         return RedirectResponse("/nastaveni", status_code=303)
     if form.get("akce") == "odemknout":
         if form.get("potvrzeni") != str(year):

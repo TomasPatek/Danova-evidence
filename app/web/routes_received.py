@@ -38,7 +38,7 @@ from app.received import (
 )
 from app.storage import Record
 from app.tax.categories import EXPENSE_COLUMNS, hints_for_expense
-from app.web.forms import parse_date
+from app.web.forms import parse_date, parse_year
 from app.web.security import verify_csrf
 from app.web.templating import render
 
@@ -87,7 +87,7 @@ def doc_list(request: Request, filtr: str = "", rok: str = "") -> Response:
         shown = unpaid
     else:
         years = docs.years()
-        year = int(rok) if rok.isdigit() else (years[0] if years else date.today().year)
+        year = parse_year(rok) or (years[0] if years else date.today().year)
         shown = [d for d in rows if year_of(d["id"]) == year]
     shown.sort(key=lambda d: d["id"], reverse=True)
     return render(

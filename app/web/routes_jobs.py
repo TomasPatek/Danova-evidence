@@ -105,6 +105,7 @@ def job_totals(
     docs: list[Record] | None = None,
     paid_docs: Mapping[str, Decimal] | None = None,
     entries: list[Record] | None = None,
+    paid_invoices: Mapping[str, Decimal] | None = None,
 ) -> dict[str, Any]:
     active = [i for i in invoices if i["stav"] != InvoiceState.CANCELLED]
     paid = [i for i in active if i["stav"] == InvoiceState.PAID]
@@ -114,7 +115,13 @@ def job_totals(
     costs += sum_money(r["castka"] for r in entries or [])
     return {
         "fakturovano": invoiced,
-        "uhrazeno": sum_money(i["castka"] for i in paid),
+        # Paid in full, plus what partly paid invoices have received so far.
+        "uhrazeno": sum_money(i["castka"] for i in paid)
+        + sum_money(
+            (paid_invoices or {}).get(i["cislo"], Decimal(0))
+            for i in active
+            if i["stav"] != InvoiceState.PAID
+        ),
         "naklady": costs,
         "rozdil": invoiced - costs,
     }
@@ -253,7 +260,13 @@ def _detail(request: Request, job: Record, status_code: int = 200, **ctx: Any) -
         docs=docs,
         paid_docs=paid_docs,
         entries=entries,
-        totals=job_totals(invoices, docs, paid_docs, entries),
+        totals=job_totals(
+            invoices,
+            docs,
+            paid_docs,
+            entries,
+            InvoiceService(request.app.state.storage, firma).paid_amounts(),
+        ),
         warnings=job_warnings(job, invoices, docs),
         **ctx,
     )

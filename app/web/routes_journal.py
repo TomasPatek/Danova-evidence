@@ -23,7 +23,7 @@ from app.journal import (
 )
 from app.money import parse_user_amount
 from app.tax.categories import EXPENSE_COLUMNS, INCOME_COLUMNS, category
-from app.web.forms import parse_date, read_upload, safe_return_path
+from app.web.forms import parse_date, parse_year, read_upload, safe_return_path
 from app.web.security import verify_csrf
 from app.web.templating import render
 
@@ -52,8 +52,8 @@ def _journal(request: Request) -> Journal:
 
 
 def _year(journal: Journal, rok: str) -> int:
-    if rok.isdigit():
-        return int(rok)
+    if (year := parse_year(rok)) is not None:
+        return year
     years = journal.years()
     today = date.today().year
     return today if today in years or not years else years[-1]
@@ -75,7 +75,7 @@ def journal_list(request: Request, rok: str = "", mesic: str = "") -> Response:
     year = _year(journal, rok)
     report = journal.et_report(year)
     rows = report.rows
-    month = int(mesic) if mesic.isdigit() and 1 <= int(mesic) <= 12 else 0
+    month = int(mesic) if mesic in {str(m) for m in range(1, 13)} else 0
     if month:
         rows = [r for r in rows if r.entry["datum_uhrady"].month == month]
     return render(
@@ -272,7 +272,7 @@ async def transfer_create(request: Request) -> Response:
 @router.post("/{entry_id}/smazat")
 def entry_delete(request: Request, entry_id: str) -> Response:
     journal = _journal(request)
-    year = int(entry_id[1:5]) if entry_id[1:5].isdigit() else date.today().year
+    year = parse_year(entry_id[1:5]) or date.today().year
     row = next((r for r in journal.entries(year) if r["id"] == entry_id), None)
     if row is None or row["doklad_id"]:
         # Rows created from invoices or documents are removed by cancelling the payment there.

@@ -411,16 +411,22 @@ class Journal:
         )
 
     def transfer_pair(self, entry: Record) -> Record | None:
-        """The other half of a cash <-> bank transfer (written right next to it)."""
+        """The other half of a cash <-> bank transfer.
+
+        ``transfer`` writes the outgoing half (column 6) and right after it the incoming
+        half (column 7), so the pair of column 6 is the next row and the pair of column 7
+        the previous one. Two equal transfers on one day are never mixed up this way.
+        """
         if entry["kategorie"] not in (TRANSIT_INCOME, TRANSIT_EXPENSE):
             return None
-        seq = _id_seq(entry["id"])
+        outgoing = entry["kategorie"] == TRANSIT_INCOME
+        want_seq = _id_seq(entry["id"]) + (1 if outgoing else -1)
+        want_col = TRANSIT_EXPENSE if outgoing else TRANSIT_INCOME
         year = entry["datum_uhrady"].year
         for row in self.storage.table(DENIK_SCHEMA, year).all():
             if (
-                abs(_id_seq(row["id"]) - seq) == 1
-                and row["kategorie"] in (TRANSIT_INCOME, TRANSIT_EXPENSE)
-                and row["kategorie"] != entry["kategorie"]
+                _id_seq(row["id"]) == want_seq
+                and row["kategorie"] == want_col
                 and row["datum_uhrady"] == entry["datum_uhrady"]
                 and row["castka"] == entry["castka"]
                 and row["popis"] == entry["popis"]
@@ -558,14 +564,21 @@ class Journal:
     # -- ET 328 ------------------------------------------------------------------
 
     def _opening(self, year: int) -> tuple[Decimal, Decimal]:
+        """Balances at the start of ``year``: the configured ones carried year by year."""
+        cash, bank = self.opening_config()
         start = self.start
-        if start is None or year <= start.year:
-            return self.opening_config()
-        prev = self.et_report(year - 1)
-        return prev.closing_cash, prev.closing_bank
+        if start is None:
+            return cash, bank
+        for y in range(start.year, year):  # a loop, not recursion: any distance is fine
+            prev = self._report(y, cash, bank)
+            cash, bank = prev.closing_cash, prev.closing_bank
+        return cash, bank
 
     def et_report(self, year: int) -> EtReport:
         cash, bank = self._opening(year)
+        return self._report(year, cash, bank)
+
+    def _report(self, year: int, cash: Decimal, bank: Decimal) -> EtReport:
         report = EtReport(year=year, opening_cash=cash, opening_bank=bank)
         totals = _empty_columns()
         balance = cash

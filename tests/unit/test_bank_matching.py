@@ -161,7 +161,7 @@ def test_overpayment_is_suggested(book: BankBook, storage: Storage, firma: Firma
     cislo = invoice(storage, firma)
     rec, _ = book.import_movement(movement(vs=cislo, castka=D("4200.00")))
     (cand,) = book.candidates(rec)
-    assert "přeplatek 100.00" in cand.note
+    assert "přeplatek 100,00" in cand.note
     book.match(rec["id"], "faktura", cislo)
     assert Journal(storage, firma).for_document(cislo)[0]["castka"] == D("4200.00")
 
@@ -519,3 +519,22 @@ def test_editing_bank_paid_document_keeps_pairing(
     assert row["kategorie"] == 16 and row["cislo_dokladu"] == "900000000001"
     m = book.get(rec["id"])
     assert m["stav"] == "spárováno" and m["denik_id"] == row["id"]
+
+
+def test_paid_document_row_cannot_be_claimed_by_two_movements(
+    book: BankBook, storage: Storage, firma: FirmaConfig
+) -> None:
+    doc_id = confirm_doc(storage, firma, castka=D("777.00"))
+    ReceivedDocs(storage, firma).pay(doc_id, date(2026, 10, 8), PaymentMethod.CARD)
+    first, _ = book.import_movement(
+        movement(smer=Direction.OUT, castka=D("777.00"), vs="", kod_transakce="TXA")
+    )
+    second, _ = book.import_movement(
+        movement(smer=Direction.OUT, castka=D("777.00"), vs="", kod_transakce="TXB")
+    )
+    book.match(first["id"], "doklad", doc_id)
+    with pytest.raises(BankError, match="jiným pohybem"):
+        book.match(second["id"], "doklad", doc_id)  # e.g. from a stale page
+    (row,) = Journal(storage, firma).for_document(doc_id)
+    assert row["cislo_dokladu"] == "TXA"
+    assert book.get(second["id"])["stav"] == "nespárováno"

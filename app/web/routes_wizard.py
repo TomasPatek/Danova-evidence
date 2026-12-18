@@ -240,6 +240,13 @@ def evidence_form(request: Request) -> Response:
     )
 
 
+def _year_of_iso(text: str) -> int | None:
+    try:
+        return date.fromisoformat(text).year
+    except ValueError:
+        return None
+
+
 def _first_entry(request: Request) -> date | None:
     cfg = _load(request)
     journal = Journal(request.app.state.storage, cfg)
@@ -267,6 +274,27 @@ def evidence_save(
             errors.append(f"Počáteční stav {name} není platná částka.")
     if amounts.get("hotovosti", ZERO) < ZERO:
         errors.append("Počáteční stav hotovosti nesmí být záporný.")
+    if start and not date(2000, 1, 1) <= start <= date(date.today().year + 1, 12, 31):
+        errors.append(
+            "Začátek evidence musí být mezi rokem 2000 a koncem příštího roku "
+            f"(zadáno {start.day}. {start.month}. {start.year})."
+        )
+        start = None
+    storage = request.app.state.storage
+    ev = _load(request).evidence
+    changed = (
+        (start.isoformat() if start else "") != ev.zacatek
+        or format_csv_amount(amounts.get("hotovosti", ZERO)) != ev.pocatecni_hotovost
+        or format_csv_amount(amounts.get("účtu", ZERO)) != ev.pocatecni_banka
+    )
+    locked = sorted(
+        {y for y in (start.year if start else None, _year_of_iso(ev.zacatek)) if y}
+        & set(storage.locked_years())
+    )
+    if changed and locked:
+        errors.append(
+            f"Rok {locked[0]} je uzamčený; začátek evidence a počáteční stavy v něm měnit nejde."
+        )
     first = _first_entry(request)
     if start and first and start > first:
         errors.append(

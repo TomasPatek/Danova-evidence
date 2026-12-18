@@ -30,7 +30,7 @@
       <td><a href="/faktury/{{ r.cislo }}">{{ r.cislo }}</a></td>
       <td>{{ contacts[r.kontakt_id].nazev if r.kontakt_id in contacts else "" }}</td>
       <td class="hide-mobile{{ ' warn' if overdue }}">{{ r.datum_splatnosti | cz_date }}</td>
-      <td class="num">{{ r.castka | czk }}</td>
+      <td class="num">{{ r.castka | czk }}{% if r.stav in ("vystavena", "odeslana") and paid.get(r.cislo) %}<br><span class="muted">zbývá {{ (r.castka - paid[r.cislo]) | czk }}</span>{% endif %}</td>
       <td><span class="badge badge-{{ "overdue" if overdue else r.stav }}">{{ "po splatnosti" if overdue else r.stav }}</span></td>
     </tr>
   {% endfor %}

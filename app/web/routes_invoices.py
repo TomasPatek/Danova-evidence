@@ -38,7 +38,7 @@ from app.money import (
     sum_money,
 )
 from app.storage import Record
-from app.web.forms import EMAIL_RE, parse_date, read_upload
+from app.web.forms import EMAIL_RE, parse_date, parse_year, read_upload
 from app.web.routes_contacts import contact_choices
 from app.web.security import verify_csrf
 from app.web.templating import render
@@ -145,7 +145,7 @@ def _form_page(request: Request, status_code: int = 200, **ctx: Any) -> Response
 def invoice_list(request: Request, rok: str = "", stav: str = "") -> Response:
     svc = _service(request)
     years = svc.years()
-    year = int(rok) if rok.isdigit() else (years[0] if years else date.today().year)
+    year = parse_year(rok) or (years[0] if years else date.today().year)
     rows = svc.invoices(year) if year in years else []
     if stav == "neuhrazene":
         rows = [r for r in rows if r["stav"] in OPEN_STATES]
@@ -165,6 +165,7 @@ def invoice_list(request: Request, rok: str = "", stav: str = "") -> Response:
         stav=stav,
         today=today,
         total=sum_money(r["castka"] for r in active),
+        paid=svc.paid_amounts(),
     )
 
 
@@ -247,6 +248,8 @@ def _view(request: Request, cislo: str) -> InvoiceView:
 def _detail(request: Request, cislo: str, status_code: int = 200, **ctx: Any) -> Response:
     view = _view(request, cislo)
     mailer = request.app.state.mailer
+    svc = _service(request)
+    paid = svc.paid_amount(cislo)
     return render(
         request,
         "faktury/detail.html",
@@ -258,6 +261,8 @@ def _detail(request: Request, cislo: str, status_code: int = 200, **ctx: Any) ->
         mail_ready=mailer.configured,
         methods=PaymentMethod,
         journal_rows=Journal(request.app.state.storage, view.firma).for_document(cislo),
+        paid=paid,
+        remaining=max(view.invoice["castka"] - paid, Decimal(0)),
         customer_jobs=_customer_jobs(request, view.invoice["kontakt_id"]),
         **ctx,
     )
@@ -408,6 +413,12 @@ async def invoice_paid(request: Request, cislo: str) -> Response:
         else PaymentMethod.TRANSFER
     )
     photo = await read_upload(form, "priloha", request.app.state.settings.max_upload_bytes, errors)
+    amount = None
+    if str(form.get("castka", "")).strip():
+        try:
+            amount = parse_user_amount(str(form.get("castka", "")))
+        except ValueError:
+            errors.append("Částka úhrady není platné číslo.")
     if when is not None and not errors:
         try:
             _service(request).mark_paid(
@@ -415,6 +426,7 @@ async def invoice_paid(request: Request, cislo: str) -> Response:
                 when,
                 method=method,
                 kod_transakce=str(form.get("kod_transakce", "")),
+                amount=amount,
                 attachment=photo,
             )
         except InvoiceError as exc:

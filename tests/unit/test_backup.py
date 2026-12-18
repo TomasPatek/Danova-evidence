@@ -233,3 +233,14 @@ def test_backup_excludes_cache(settings: Settings) -> None:
     cache = str(settings.data_dir / ".cache")
     assert backup_args[backup_args.index(cache) - 1] == "--exclude"
     assert env["RESTIC_CACHE_DIR"] == str(settings.data_dir / ".cache" / "restic")
+
+
+def test_restore_ignores_generated_secret_key(settings: Settings, tmp_path: Path) -> None:
+    clean = replace(
+        settings, data_dir=tmp_path / "novy" / "data", config_dir=tmp_path / "novy" / "config"
+    )
+    clean.config_dir.mkdir(parents=True)
+    # Settings.from_env() writes it when SECRET_KEY is not in .env, also for "obnovit".
+    (clean.config_dir / ".secret_key").write_text("nahodny", "utf-8")
+    assert restore_into(clean, _fake_restore(clean)).returncode == 0
+    assert (clean.config_dir / "firma.toml").read_text("utf-8") == "obnoveno"

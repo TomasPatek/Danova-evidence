@@ -306,3 +306,18 @@ def test_manual_entry_cannot_be_transit_or_unknown_job(journal: Journal) -> None
         journal.add(entry(date(2027, 1, 2), Account.BANK, "příjem", "1", 7))
     with pytest.raises(JournalError, match="Zakázka neexistuje"):
         journal.add(entry(date(2027, 1, 2), Account.BANK, "výdaj", "1", 15, zakazka_id="Z9999-001"))
+
+
+def test_two_equal_transfers_on_one_day_are_not_mixed_up(journal: Journal) -> None:
+    a_out, a_in = journal.transfer(date(2027, 1, 5), Account.BANK, Account.CASH, D("50"), "Výběr")
+    b_out, _b_in = journal.transfer(date(2027, 1, 5), Account.BANK, Account.CASH, D("50"), "Výběr")
+    journal.delete(b_out["id"])
+    assert [r["id"] for r in journal.entries(2027)] == [a_in["id"], a_out["id"]]
+    journal.delete(a_in["id"])
+    assert journal.entries(2027) == []
+
+
+def test_opening_balance_of_a_distant_year(journal: Journal) -> None:
+    # Carried year by year without recursion (any year in range works).
+    report = journal.et_report(2100)
+    assert (report.opening_cash, report.opening_bank) == (D("100.00"), D("500.00"))

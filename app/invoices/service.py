@@ -24,8 +24,8 @@ from app.journal import (
     PaymentMethod,
     attachment_kind,
 )
-from app.money import sum_money
-from app.storage import CsvTable, Record, Storage
+from app.money import format_display_amount, sum_money
+from app.storage import CsvTable, LockedYearError, Record, Storage
 from app.storage.atomic import atomic_write_bytes, file_lock
 from app.tax.categories import Direction, default_category
 
@@ -299,6 +299,7 @@ class InvoiceService:
     ) -> Record:
         """Change an issued (unpaid, not cancelled) invoice. The number stays the same."""
         invoice = self._require(cislo)
+        self._check_lock(invoice)
         if invoice["stav"] not in OPEN_STATES:
             raise InvoiceError("Upravit lze jen neuhrazenou a nestornovanou fakturu.")
         if invoice.get("zdroj"):
@@ -309,7 +310,8 @@ class InvoiceService:
         paid = self.paid_amount(cislo)
         if paid and draft.total < paid:
             raise InvoiceError(
-                f"Na fakturu už je zaplaceno {paid} Kč; nová částka nesmí být nižší. "
+                f"Na fakturu už je zaplaceno {format_display_amount(paid)}; "
+                "nová částka nesmí být nižší. "
                 "Nejdřív zrušte úhradu."
             )
         year = invoice["datum_vystaveni"].year
@@ -436,6 +438,11 @@ class InvoiceService:
 
     # -- lifecycle -------------------------------------------------------------
 
+    def _check_lock(self, invoice: Record) -> None:
+        year = invoice["datum_vystaveni"].year
+        if self.storage.is_locked(year):
+            raise LockedYearError(year)
+
     def _table_for(self, cislo: str) -> CsvTable:
         year = _year_of(cislo)
         if year is None:
@@ -461,6 +468,16 @@ class InvoiceService:
         """Sum of payments of the invoice recorded in the cash book."""
         rows = Journal(self.storage, self.firma).for_document(cislo)
         return sum_money(r["castka"] for r in rows if r["smer"] == Direction.INCOME)
+
+    def paid_amounts(self) -> dict[str, Decimal]:
+        """Payments recorded in the cash book for every invoice (one pass over the book)."""
+        journal = Journal(self.storage, self.firma)
+        out: dict[str, Decimal] = {}
+        for year in journal.years():
+            for r in journal.entries(year):
+                if r["doklad_id"] and r["smer"] == Direction.INCOME:
+                    out[r["doklad_id"]] = out.get(r["doklad_id"], Decimal(0)) + r["castka"]
+        return out
 
     def remaining(self, invoice: Record) -> Decimal:
         total: Decimal = invoice["castka"]
@@ -538,7 +555,12 @@ class InvoiceService:
         """Undo all payments entered by mistake (also partial ones)."""
         invoice = self._require(cislo)
         if invoice["stav"] == InvoiceState.CANCELLED:
-            raise InvoiceError("Faktura je stornovaná.")
+            if not self.paid_amount(cislo):
+                raise InvoiceError("Faktura je stornovaná a nemá žádnou úhradu.")
+            # Cancelled with a payment still booked (possible before 1.6): only the
+            # payment goes, the invoice stays cancelled.
+            Journal(self.storage, self.firma).remove_for_document(cislo)
+            return invoice
         if invoice["stav"] != InvoiceState.PAID and not self.paid_amount(cislo):
             raise InvoiceError("Faktura není uhrazená.")
         Journal(self.storage, self.firma).remove_for_document(cislo)
@@ -579,7 +601,7 @@ class InvoiceService:
         paid = self.paid_amount(cislo)
         if paid:
             raise InvoiceError(
-                f"Na fakturu už je zaplaceno {paid} Kč. Nejdřív zrušte úhradu "
+                f"Na fakturu už je zaplaceno {format_display_amount(paid)}. Nejdřív zrušte úhradu "
                 "(peníze vraťte zvlášť), pak fakturu stornujte."
             )
         if not reason.strip():
@@ -621,6 +643,7 @@ class InvoiceService:
         old_job = invoice["zakazka_id"]
         if old_job == job_id:
             return invoice
+        self._check_lock(invoice)  # before the cash book rows are moved
         # The payments go with the invoice: job income comes from the cash book.
         Journal(self.storage, self.firma).set_job(cislo, job_id)
         record = self._table_for(cislo).update(cislo, {"zakazka_id": job_id})

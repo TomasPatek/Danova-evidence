@@ -229,7 +229,14 @@ class RestoreRefused(Exception):
     """The target folders already hold data and the restore was not forced (Czech message)."""
 
 
-def _live_entries(folder: Path, keep: frozenset[str]) -> list[Path]:
+# Created automatically by every start (also by the restore command itself, when SECRET_KEY
+# is not set in .env): it does not make a folder "hold data".
+AUTO_CREATED = frozenset({".secret_key"})
+
+
+def _live_entries(
+    folder: Path, keep: frozenset[str], ignore: frozenset[str] = frozenset()
+) -> list[Path]:
     """Entries a restore would replace (lock files and earlier set-aside data excluded)."""
     if not folder.is_dir():
         return []
@@ -237,6 +244,7 @@ def _live_entries(folder: Path, keep: frozenset[str]) -> list[Path]:
         p
         for p in folder.iterdir()
         if p.name not in keep
+        and p.name not in ignore
         and not p.name.startswith(ASIDE_PREFIX)
         and not p.name.endswith(".lock")
     )
@@ -263,7 +271,7 @@ def restore_into(
         (settings.data_dir, KEEP_ON_RESTORE["data"]),
         (settings.config_dir, KEEP_ON_RESTORE["config"]),
     )
-    occupied = [str(f) for f, keep in folders if _live_entries(f, keep)]
+    occupied = [str(f) for f, keep in folders if _live_entries(f, keep, AUTO_CREATED)]
     if occupied and not force:
         raise RestoreRefused(
             f"Složky {' a '.join(occupied)} nejsou prázdné. Obnova by přepsala současná data; "

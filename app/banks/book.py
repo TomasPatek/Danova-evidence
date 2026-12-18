@@ -18,6 +18,7 @@ from app.banks.ucet import account_key
 from app.config import FirmaConfig
 from app.invoices.service import OPEN_STATES, InvoiceError, InvoiceService
 from app.journal import Account, EntryDraft, Journal, JournalError, PaymentMethod
+from app.money import format_display_amount
 from app.received import DocState, ReceivedDocs, ReceivedError
 from app.storage import CsvTable, Record, Storage
 from app.storage.atomic import file_lock
@@ -207,9 +208,9 @@ class BankBook:
                     if amount == rest:
                         note = ""
                     elif amount < rest:
-                        note = f"částečná úhrada, zbývá {rest - amount} Kč"
+                        note = f"částečná úhrada, zbývá {format_display_amount(rest - amount)}"
                     else:
-                        note = f"přeplatek {amount - rest} Kč"
+                        note = f"přeplatek {format_display_amount(amount - rest)}"
                     out.append(
                         Candidate(
                             "faktura",
@@ -282,7 +283,8 @@ class BankBook:
                                 note=(
                                     "už zaplaceno kartou se stejným kódem transakce"
                                     if d["castka"] == amount
-                                    else f"stejný kód transakce, ale doklad je na {d['castka']} Kč"
+                                    else "stejný kód transakce, ale doklad je na "
+                                    f"{format_display_amount(d['castka'])}"
                                 ),
                             )
                         )
@@ -371,6 +373,17 @@ class BankBook:
                     ]
                     if not rows:
                         raise BankError("Doklad byl zaplacen jinak než z účtu.")
+                    # A row already paired with another movement is not free (a stale page
+                    # could offer the same document twice).
+                    taken = {
+                        i
+                        for _, other in self.journal.bank_movements_of({r["id"] for r in rows})
+                        if other["id"] != m["id"]
+                        for i in other["denik_id"].split(",")
+                    }
+                    rows = [r for r in rows if r["id"] not in taken]
+                    if not rows:
+                        raise BankError("Platba dokladu už je spárovaná s jiným pohybem v bance.")
                     known = [r for r in rows if r["cislo_dokladu"] == code]
                     if known:
                         return self._done(m, target, [known[0]["id"]], note=CODE_KNOWN_NOTE)

@@ -16,7 +16,7 @@ from app.storage.atomic import atomic_write_text
 
 INVOICE_NUMBER_FORMATS = ("RRRRNNNN", "RRRRNNN")
 
-_TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
+_TIME_RE = re.compile(r"^(\d{1,2})(?::(\d{2}))?$")
 
 
 class ConfigError(Exception):
@@ -24,11 +24,11 @@ class ConfigError(Exception):
 
 
 def parse_time(value: str) -> tuple[int, int]:
-    """``HH:MM`` → (hour, minute); ValueError for anything else."""
+    """``HH:MM`` (or just ``H``, a full hour) → (hour, minute); ValueError for anything else."""
     m = _TIME_RE.match(value.strip())
-    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+    if not m or int(m.group(1)) > 23 or int(m.group(2) or 0) > 59:
         raise ValueError(value)
-    return int(m.group(1)), int(m.group(2))
+    return int(m.group(1)), int(m.group(2) or 0)
 
 
 def _env_int(name: str, default: int) -> int:

@@ -244,3 +244,20 @@ def test_parse_amount_ignores_no_break_spaces() -> None:
 
     assert parse_amount("1 150,00") == Decimal("1150.00")
     assert parse_amount("12 345,60") == Decimal("12345.60")
+
+
+@pytest.mark.parametrize(
+    "own", ["1000000005/3030", "000000-1000000005/3030", " 1000000005 / 3030 ", OWN_IBAN]
+)
+def test_own_account_is_skipped_however_it_is_written(own: str) -> None:
+    text = "Odběratel účet: 1000000005/3030\nDodavatel účet: 19-2000145399/0800\nCelkem 10,00"
+    ex = Extraction()
+    extract_text_fields(normalize(text), ex, OWN_ICO, own)
+    assert ex.get("ucet") == "19-2000145399/0800"
+
+
+def test_own_iban_is_skipped() -> None:
+    text = "Odběratel IBAN: CZ03 3030 0000 0010 0000 0005\nCelkem 10,00"
+    ex = Extraction()
+    extract_text_fields(normalize(text), ex, OWN_ICO, "000000-1000000005/3030")
+    assert ex.get("ucet") is None

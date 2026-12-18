@@ -15,7 +15,7 @@ from decimal import Decimal, InvalidOperation
 import pypdfium2 as pdfium
 
 from app.ares.ico import normalize_ico, validate_ico
-from app.banks.ucet import AccountError, iban_is_valid, parse_cz_account
+from app.banks.ucet import AccountError, account_key, iban_is_valid, parse_cz_account
 from app.ingest.model import Extraction
 from app.money import round_money
 
@@ -273,18 +273,19 @@ def _extract(text: str, ex: Extraction, own_ico: str, own_account: str) -> None:
     if vs:
         ex.offer("vs", vs[0], SOURCE, certain=vs[1])
 
-    own = own_account.replace(" ", "")
+    # The own account may be configured as "000000-123/0100" or an IBAN: compare keys.
+    own = account_key(own_account)
     for am in _ACCOUNT_RE.finditer(text):
         try:
             acc = parse_cz_account(f"{am.group(1)}/{am.group(2)}")
         except AccountError:
             continue
-        if str(acc) != own:
+        if account_key(str(acc)) != own:
             ex.offer("ucet", str(acc), SOURCE)
             break
     for im in _IBAN_RE.finditer(text):
         iban = im.group(0).replace(" ", "")
-        if iban_is_valid(iban):
+        if iban_is_valid(iban) and account_key(iban) != own:
             ex.offer("ucet", iban, SOURCE)
             break
 

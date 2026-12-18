@@ -83,3 +83,24 @@ def test_money_column_value_is_decimal(tmp_path: Path) -> None:
     t = Storage(tmp_path).table(schema)
     t.insert({"id": "1", "c": Decimal("0.10")})
     assert t.get("1") == {"id": "1", "c": Decimal("0.10")}
+
+
+def test_contact_ids_of_deleted_contacts_are_not_reused(tmp_path: Path) -> None:
+    from app.contacts import KONTAKTY_SCHEMA, new_contact_id
+
+    storage = Storage(tmp_path)
+    storage.ensure_layout()
+    contacts = storage.table(KONTAKTY_SCHEMA)
+    empty = {c.name: "" if c.kind is ColumnKind.TEXT else None for c in KONTAKTY_SCHEMA.columns}
+    for name in ("A", "B"):
+        contacts.insert(
+            lambda rows, name=name: {
+                **empty,
+                "id": new_contact_id(rows, storage.audit.path),
+                "nazev": name,
+            }
+        )
+    contacts.delete("K0002")
+    assert new_contact_id(contacts.all()) == "K0002"  # without the audit log: the old bug
+    assert new_contact_id(contacts.all(), storage.audit.path) == "K0003"
+    assert new_contact_id([], tmp_path / "missing.csv") == "K0001"

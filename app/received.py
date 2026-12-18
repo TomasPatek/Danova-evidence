@@ -352,7 +352,7 @@ class ReceivedDocs:
                 return str(row["id"])
         new = contacts.insert(
             lambda rows: {
-                "id": new_contact_id(rows),
+                "id": new_contact_id(rows, self.storage.audit.path),
                 "typ": ContactType.SUPPLIER.value,
                 "ico": ico,
                 "dic": "",
@@ -627,7 +627,7 @@ class ReceivedDocs:
                 return str(row["id"])
         new = contacts.insert(
             lambda rows: {
-                "id": new_contact_id(rows),
+                "id": new_contact_id(rows, self.storage.audit.path),
                 "typ": ContactType.CUSTOMER.value,
                 "ico": ico,
                 "dic": "",

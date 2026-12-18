@@ -12,14 +12,19 @@ from app.ares.client import AresSubjekt, AresUnavailable
 from app.ares.ico import normalize_ico, validate_ico
 from app.config import FirmaConfig
 from app.contacts import KONTAKTY_SCHEMA, ContactType, new_contact_id
+from app.ingest.templates import SupplierTemplates
 from app.invoices.service import InvoiceService
 from app.jobs import ZAKAZKY_SCHEMA
+from app.received import ReceivedDocs
 from app.storage import CsvTable, Record
 from app.web.forms import DIC_RE, EMAIL_RE, PSC_RE
 from app.web.security import verify_csrf
 from app.web.templating import render
 
 router = APIRouter(prefix="/kontakty", dependencies=[Depends(verify_csrf)])
+
+# Hidden form fields carrying the values the edit form was rendered with.
+ORIG_PREFIX = "puvodni_"
 
 FIELDS = ("typ", "ico", "dic", "nazev", "ulice", "mesto", "psc", "email", "telefon", "poznamka")
 
@@ -160,7 +165,8 @@ async def contact_create(request: Request) -> Response:
             types=ContactType,
             errors=errors,
         )
-    new = _table(request).insert(lambda rows: {"id": new_contact_id(rows), **rec})
+    audit_path = request.app.state.storage.audit.path
+    new = _table(request).insert(lambda rows: {"id": new_contact_id(rows, audit_path), **rec})
     target = form.get("dal", "")
     if target == "zakazka":
         return RedirectResponse(f"/zakazky/nova?kontakt={new['id']}", status_code=303)
@@ -176,7 +182,13 @@ def _get(request: Request, contact_id: str) -> Record:
     return rec
 
 
-def _detail(request: Request, rec: Record, status_code: int = 200, **ctx: Any) -> Response:
+def _detail(
+    request: Request,
+    rec: Record,
+    status_code: int = 200,
+    orig: Record | None = None,
+    **ctx: Any,
+) -> Response:
     firma = FirmaConfig.load(request.app.state.settings.firma_path)
     invoices = [
         i
@@ -195,6 +207,7 @@ def _detail(request: Request, rec: Record, status_code: int = 200, **ctx: Any) -
         "kontakty/detail.html",
         status_code=status_code,
         c=rec,
+        orig={k: (orig or rec).get(k, "") for k in FIELDS},
         types=ContactType,
         invoices=invoices,
         jobs=jobs,
@@ -212,9 +225,16 @@ async def contact_save(request: Request, contact_id: str) -> Response:
     old = _get(request, contact_id)
     form = await _form(request)
     rec, errors = _from_form(form)
+    # Values the form was rendered with; the mail job may have changed the contact since
+    # (e.g. odběratel → obojí), so only fields the user actually edited are written.
+    shown = {k: form[ORIG_PREFIX + k] for k in FIELDS if ORIG_PREFIX + k in form}
     if errors:
-        return _detail(request, {**old, **rec}, status_code=400, errors=errors)
-    _table(request).update(contact_id, rec)
+        return _detail(
+            request, {**old, **rec}, status_code=400, orig={**old, **shown}, errors=errors
+        )
+    changes = {k: v for k, v in rec.items() if k not in shown or v != shown[k]}
+    if changes:
+        _table(request).update(contact_id, changes)
     return RedirectResponse(f"/kontakty/{contact_id}?ulozeno=1", status_code=303)
 
 
@@ -231,21 +251,23 @@ def contact_refresh(request: Request, contact_id: str) -> Response:
 @router.post("/{contact_id}/smazat")
 def contact_delete(request: Request, contact_id: str) -> Response:
     rec = _get(request, contact_id)
+    storage = request.app.state.storage
     firma = FirmaConfig.load(request.app.state.settings.firma_path)
-    used = any(
-        i["kontakt_id"] == contact_id
-        for i in InvoiceService(request.app.state.storage, firma).all_invoices()
-    ) or any(
-        j["kontakt_id"] == contact_id for j in request.app.state.storage.table(ZAKAZKY_SCHEMA).all()
+    used = (
+        any(i["kontakt_id"] == contact_id for i in InvoiceService(storage, firma).all_invoices())
+        or any(j["kontakt_id"] == contact_id for j in storage.table(ZAKAZKY_SCHEMA).all())
+        or any(d["kontakt_id"] == contact_id for d in ReceivedDocs(storage, firma).all())
     )
     if used:
         return _detail(
             request,
             rec,
             status_code=400,
-            errors=["Kontakt má faktury nebo zakázky, proto ho nejde smazat."],
+            errors=["Kontakt má faktury, zakázky nebo přijaté doklady, proto ho nejde smazat."],
         )
     _table(request).delete(contact_id)
+    # Otherwise the supplier's next e-mail would be assigned to a contact that no longer exists.
+    SupplierTemplates(storage.data_dir).forget_contact(contact_id)
     return RedirectResponse("/kontakty", status_code=303)
 
 

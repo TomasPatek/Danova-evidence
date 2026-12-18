@@ -143,3 +143,38 @@ def test_negative_balance() -> None:
     msg = email.message_from_bytes(raw, policy=policy.default)
     notice = AirBankParser().parse_balance(msg)  # type: ignore[arg-type]
     assert notice is not None and notice.zustatek == Decimal("-1200.00")
+
+
+@pytest.mark.parametrize("space", ["\u00a0", "\u202f", " "])
+def test_amounts_with_no_break_space(space: str) -> None:
+    raw = (
+        (FIXTURES / "prichozi-uhrada.eml")
+        .read_bytes()
+        .decode("utf-8")
+        .replace("o částku 4 100,00 CZK", f"o částku 4{space}100,00{space}CZK")
+        .replace("Částka: 4 100,00 CZK", f"Částka: 4{space}100,00{space}CZK")
+    )
+    msg = email.message_from_bytes(raw.encode("utf-8"), policy=policy.default)
+    mv = AirBankParser().parse_email(msg)  # type: ignore[arg-type]
+    assert mv is not None and mv.castka == Decimal("4100.00")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("je 12\u00a0340,50 CZK", Decimal("12340.50")),
+        ("je 12\u202f340,50 CZK", Decimal("12340.50")),
+        ("je \u22121\u00a0200,00 CZK", Decimal("-1200.00")),
+        ("je \u22121 200,00\u00a0CZK", Decimal("-1200.00")),
+    ],
+)
+def test_balance_with_unicode_spaces_and_minus(text: str, expected: Decimal) -> None:
+    raw = (
+        (FIXTURES / "zustatky" / "2026-09-30.eml")
+        .read_bytes()
+        .decode("utf-8")
+        .replace("je 12 340,50 CZK", text)
+    )
+    msg = email.message_from_bytes(raw.encode("utf-8"), policy=policy.default)
+    notice = AirBankParser().parse_balance(msg)  # type: ignore[arg-type]
+    assert notice is not None and notice.zustatek == expected

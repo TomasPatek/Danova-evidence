@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import imaplib
 from collections.abc import Callable, Iterator
 from datetime import date
 from decimal import Decimal
@@ -17,7 +18,7 @@ from app.contacts import KONTAKTY_SCHEMA
 from app.invoices.service import DraftLine, InvoiceDraft, InvoiceService
 from app.mail.dkim import DkimTemporaryError, signed_by
 from app.mail.fetch import MailProcessor
-from app.mail.imap import MailError, RawMessage
+from app.mail.imap import ImapMailbox, MailError, RawMessage
 from app.mail.scheduler import start_scheduler
 from app.received import ReceivedDocs
 from app.storage import Storage
@@ -289,13 +290,15 @@ def test_unknown_mail_is_listed_until_dismissed(processor: MailProcessor) -> Non
     unknown = processor.unknown()
     assert [m["predmet"] for m in unknown] == ["b", "a"]  # newest first
     assert unknown[0]["od"] == "obchod@example.cz" and unknown[0]["klic"]
-    processor.run(FakeMailbox([other_mail("a")]))  # already seen: not listed twice
+    processor.run(FakeMailbox([other_mail("a"), other_mail("b")]))  # seen: not listed twice
     assert len(processor.unknown()) == 2
     processor.dismiss_unknown(unknown[0]["klic"])
     assert [m["predmet"] for m in processor.unknown()] == ["a"]
     processor.dismiss_unknown()
     assert processor.unknown() == []
-    assert len(processor.state()["videne"]) == 3  # still remembered as seen
+    # Still remembered as seen while in the inbox; the moved doc_mail is forgotten.
+    processor.run(FakeMailbox([other_mail("a"), other_mail("b")]))
+    assert len(processor.state()["videne"]) == 2 and processor.unknown() == []
 
 
 def _issue_invoice(storage: Storage, firma: FirmaConfig) -> InvoiceService:
@@ -378,3 +381,100 @@ def test_forged_balance_message_stays(processor: MailProcessor) -> None:
     box = FakeMailbox([(AIRBANK / "zustatky" / "2026-09-30.eml").read_bytes()])
     result = processor.run(box)
     assert result.balances == 0 and result.other == 1 and not box.moved
+
+
+class BrokenMailbox(FakeMailbox):
+    """Fails the way a dropped IMAP connection does: on a move or in the middle of a fetch."""
+
+    def __init__(
+        self, messages: list[bytes], move_error: Exception | None = None, fetch_after: int = -1
+    ) -> None:
+        super().__init__(messages)
+        self.move_error = move_error
+        self.fetch_after = fetch_after
+
+    def messages(self) -> Iterator[RawMessage]:
+        for n, item in enumerate(super().messages()):
+            if n == self.fetch_after:
+                raise MailError("Čtení schránky selhalo (abort).")
+            yield item
+
+    def move(self, uid: str, folder: str) -> None:
+        if self.move_error is not None:
+            raise self.move_error
+        super().move(uid, folder)
+
+
+@pytest.mark.parametrize(
+    "error", [MailError("Přesun zprávy selhal (abort)."), RuntimeError("unexpected")]
+)
+def test_failed_move_does_not_duplicate_the_document(
+    processor: MailProcessor, storage: Storage, firma: FirmaConfig, error: Exception
+) -> None:
+    box = BrokenMailbox([doc_mail(), other_mail("a")], move_error=error)
+    result = processor.run(box)
+    assert result.documents == 1 and result.errors
+    state = processor.state()
+    assert state["posledni_beh"]["chyby"] == result.errors
+    assert "<faktura-1@dily-vzor.example>" in state["videne"]
+    box.move_error = None  # connection is fine again
+    result = processor.run(box)
+    assert result.documents == 0 and not result.errors
+    assert len(ReceivedDocs(storage, firma).queue()) == 1
+    assert box.moved == {"Zpracováno": ["1"]}  # the pending move is retried
+    assert [m["predmet"] for m in processor.unknown()] == ["a"]
+
+
+def test_fetch_failing_midway_keeps_what_was_done(
+    processor: MailProcessor, storage: Storage, firma: FirmaConfig
+) -> None:
+    box = BrokenMailbox([doc_mail(), other_mail("a"), other_mail("b")], fetch_after=2)
+    result = processor.run(box)
+    assert result.errors == ["Čtení schránky selhalo (abort)."]
+    assert (result.documents, result.other) == (1, 1)
+    assert [m["predmet"] for m in processor.unknown()] == ["a"]
+    box.fetch_after = -1
+    result = processor.run(box)
+    assert (result.documents, result.other) == (0, 1)
+    assert len(ReceivedDocs(storage, firma).queue()) == 1
+    assert [m["predmet"] for m in processor.unknown()] == ["b", "a"]
+
+
+def test_seen_keys_follow_the_inbox(processor: MailProcessor) -> None:
+    box = FakeMailbox([other_mail(str(n)) for n in range(5)])
+    processor.run(box)
+    assert len(processor.state()["videne"]) == 5
+    del box.inbox["1"], box.inbox["2"]  # the user deleted or filed two of them
+    processor.run(box)
+    assert len(processor.state()["videne"]) == 3
+    processor.dismiss_unknown()
+    assert processor.run(box).other == 0  # the rest is still remembered
+    # A run that could not list the whole inbox forgets nothing.
+    processor.run(BrokenMailbox(list(box.inbox.values()), fetch_after=0))
+    assert len(processor.state()["videne"]) == 3
+
+
+class _DeadImapBox:
+    """Stands in for an imap_tools mailbox whose connection has just dropped."""
+
+    def __init__(self, error: BaseException) -> None:
+        self.error = error
+
+    def fetch(self, *args: object, **kwargs: object) -> Iterator[object]:
+        raise self.error
+
+    def move(self, *args: object) -> None:
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [imaplib.IMAP4.abort("socket error: EOF"), imaplib.IMAP4.error("BAD"), TimeoutError()],
+)
+def test_imap_errors_become_mail_errors(tmp_path: Path, error: BaseException) -> None:
+    box = ImapMailbox(Settings(data_dir=tmp_path, config_dir=tmp_path, secret_key="k"))
+    box._box = _DeadImapBox(error)  # type: ignore[assignment]
+    with pytest.raises(MailError, match=type(error).__name__):
+        list(box.messages())
+    with pytest.raises(MailError, match=type(error).__name__):
+        box.move("1", "Zpracováno")

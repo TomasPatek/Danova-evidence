@@ -37,7 +37,6 @@ from app.storage.atomic import atomic_write_text, file_lock
 log = logging.getLogger(__name__)
 
 STATE_FILE = "posta.json"
-MAX_SEEN = 5000
 MAX_UNKNOWN = 100
 
 # (raw message, domain) -> the message carries a valid DKIM signature of the domain.
@@ -90,10 +89,15 @@ class MailProcessor:
         return data if isinstance(data, dict) else {}
 
     def _save_state(
-        self, seen: list[str], result: FetchResult, unknown: list[dict[str, str]]
+        self,
+        seen: list[str],
+        result: FetchResult,
+        unknown: list[dict[str, str]],
+        pending_move: list[str],
     ) -> None:
         data = {
-            "videne": seen[-MAX_SEEN:],
+            "videne": seen,
+            "presunout": pending_move,
             "posledni_beh": result.as_dict(),
             "nezname": unknown[-MAX_UNKNOWN:],
         }
@@ -120,19 +124,30 @@ class MailProcessor:
 
     def run(self, mailbox: Mailbox) -> FetchResult:
         result = FetchResult(started=datetime.now().astimezone().isoformat(timespec="seconds"))
+        done_folder = self.settings.imap_done_folder
         self.storage.data_dir.mkdir(parents=True, exist_ok=True)
         with file_lock(self.storage.data_dir / "posta"):
             state = self.state()
-            seen = list(state.get("videne", []))
+            seen = [k for k in state.get("videne", []) if isinstance(k, str)]
             seen_set = set(seen)
             unknown = [i for i in state.get("nezname", []) if isinstance(i, dict)]
+            # Processed mails whose move failed: the move is retried, the mail never
+            # processed again (its documents are already in the queue).
+            pending = [k for k in state.get("presunout", []) if isinstance(k, str)]
+            in_inbox: set[str] = set()
+            listed_all = False
             try:
                 with mailbox as box:
                     for raw in box.messages():
                         msg = email.message_from_bytes(raw.data, policy=policy.default)
                         assert isinstance(msg, EmailMessage)  # noqa: S101
                         key = self._key(msg, raw.data)
+                        in_inbox.add(key)
                         if key in seen_set:
+                            if key in pending:
+                                box.move(raw.uid, done_folder)
+                                pending.remove(key)
+                                in_inbox.discard(key)
                             continue
                         try:
                             handled = self._process(msg, raw.data, result)
@@ -148,16 +163,30 @@ class MailProcessor:
                             log.warning("Mail processing failed: %s", type(exc).__name__)
                             result.errors.append(f"Zpráva {raw.uid}: {type(exc).__name__}")
                             handled = False
+                        # Remembered before the move, so a failed move cannot process it twice.
+                        seen.append(key)
+                        seen_set.add(key)
                         if handled:
-                            box.move(raw.uid, self.settings.imap_done_folder)
+                            pending.append(key)
+                            box.move(raw.uid, done_folder)
+                            pending.remove(key)
+                            in_inbox.discard(key)
                         else:
                             result.other += 1
                             unknown.append(self._describe(msg, key, result.started))
-                        seen.append(key)
-                        seen_set.add(key)
+                listed_all = True
             except MailError as exc:
                 result.errors.append(str(exc))
-            self._save_state(seen, result, unknown)
+            except Exception as exc:  # a run must always end with its state saved
+                log.warning("Mail fetch failed: %s", type(exc).__name__)
+                result.errors.append(f"Stahování pošty selhalo ({type(exc).__name__}).")
+            finally:
+                if listed_all:
+                    # Only mails still in the inbox need remembering; the list cannot grow
+                    # without bound and keys of mails still there are never dropped.
+                    seen = [k for k in seen if k in in_inbox]
+                    pending = [k for k in pending if k in in_inbox]
+                self._save_state(seen, result, unknown, pending)
         log.info(
             "Mail fetch: %d notifications (%d matched), %d documents, %d other, %d errors",
             result.notifications,

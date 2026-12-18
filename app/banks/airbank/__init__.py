@@ -20,12 +20,13 @@ _SUBJECT_RE = re.compile(r"^(Zvýšení|Snížení) zůstatku na účtu", re.IGN
 _BALANCE_SUBJECT_RE = re.compile(r"^Váš dostupný zůstatek na účtu", re.IGNORECASE)
 _BALANCE_RE = re.compile(
     r"dostupný zůstatek ke dni (?P<datum>\d{1,2}\.\d{1,2}\.\d{4})(?: v [\d:]+)? na účtu .*? "
-    r"číslo (?P<ucet>[\d-]+/\d{4}) je (?P<castka>-?[\d  ]+,\d{2}) (?P<mena>[A-Z]{3})",
+    r"číslo (?P<ucet>[\d-]+/\d{4}) je "
+    r"(?P<castka>[-\u2212]?\d[\d \u00a0\u202f]*,\d{2})[ \u00a0\u202f](?P<mena>[A-Z]{3})",
     re.IGNORECASE | re.DOTALL,
 )
 _HEAD_RE = re.compile(
     r"na účtu .*? číslo (?P<ucet>[\d-]+/\d{4}) se (?P<smer>zvýšil|snížil) o částku "
-    r"(?P<castka>[\d  ]+,\d{2}) (?P<mena>[A-Z]{3})",
+    r"(?P<castka>\d[\d \u00a0\u202f]*,\d{2})[ \u00a0\u202f](?P<mena>[A-Z]{3})",
     re.IGNORECASE | re.DOTALL,
 )
 _COUNTER_RE = re.compile(
@@ -47,8 +48,10 @@ _INVISIBLE = dict.fromkeys(map(ord, "﻿​‌‍⁠"), None)
 
 
 def _amount(text: str) -> Decimal | None:
+    # Thousands may be separated by a (narrow) no-break space, a minus may be U+2212.
+    cleaned = re.sub(r"[\s\u00a0\u202f]", "", text).replace("\u2212", "-").replace(",", ".")
     try:
-        return round_money(Decimal(re.sub(r"[\s ]", "", text).replace(",", ".")))
+        return round_money(Decimal(cleaned))
     except InvalidOperation:
         return None
 

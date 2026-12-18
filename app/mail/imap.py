@@ -85,10 +85,15 @@ class ImapMailbox:
         except Exception as exc:
             raise MailError(f"Připojení ke schránce selhalo ({type(exc).__name__}).") from exc
         box.email_message_class = _RawMailMessage
+        try:
+            if not box.folder.exists(s.imap_done_folder):
+                box.folder.create(s.imap_done_folder)
+            box.folder.set("INBOX")
+        except Exception as exc:
+            with contextlib.suppress(Exception):
+                box.logout()
+            raise MailError(f"Příprava složek ve schránce selhala ({type(exc).__name__}).") from exc
         self._box = box
-        if not box.folder.exists(s.imap_done_folder):
-            box.folder.create(s.imap_done_folder)
-        box.folder.set("INBOX")
         return self
 
     def __exit__(
@@ -102,12 +107,23 @@ class ImapMailbox:
                 self._box.logout()
             self._box = None
 
+    # IMAP and network failures (imaplib errors, timeouts, imap_tools errors) become
+    # MailError, so a run records them instead of crashing.
+
     def messages(self) -> Iterator[RawMessage]:
         assert self._box is not None  # noqa: S101 - only used inside "with"
-        for msg in self._box.fetch("ALL", mark_seen=False, bulk=20):
-            if msg.uid and isinstance(msg, _RawMailMessage):
-                yield RawMessage(uid=msg.uid, data=msg.raw_data)
+        try:
+            for msg in self._box.fetch("ALL", mark_seen=False, bulk=20):
+                if msg.uid and isinstance(msg, _RawMailMessage):
+                    yield RawMessage(uid=msg.uid, data=msg.raw_data)
+        except Exception as exc:
+            raise MailError(f"Čtení schránky selhalo ({type(exc).__name__}).") from exc
 
     def move(self, uid: str, folder: str) -> None:
         assert self._box is not None  # noqa: S101
-        self._box.move(uid, folder)
+        try:
+            self._box.move(uid, folder)
+        except Exception as exc:
+            raise MailError(
+                f"Přesun zprávy do složky {folder} selhal ({type(exc).__name__})."
+            ) from exc

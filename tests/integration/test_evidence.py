@@ -212,6 +212,31 @@ def test_job_counts_a_linked_document_once(ready: TestClient) -> None:
     assert "nakoupený po poslední faktuře" not in page
 
 
+def test_job_counts_expense_written_straight_into_cash_book(ready: TestClient) -> None:
+    cid = new_contact(ready)
+    jid = new_job(ready, cid)
+    issue(ready, cid, jid)
+    resp = ready.post(
+        "/denik/novy",
+        data={
+            "csrf_token": token(ready),
+            "smer": "výdaj",
+            "ucet": "hotovost",
+            "datum": TODAY.isoformat(),
+            "castka": "250",
+            "kategorie": "15",
+            "popis": "Šrouby za hotové",
+            "zpusob_uhrady": "hotovost",
+            "zakazka_id": jid,
+            "poznamka": "",
+        },
+    )
+    assert resp.status_code == 303
+    page = ready.get(f"/zakazky/{jid}").text
+    assert "Šrouby za hotové" in page
+    assert "3\xa0850,00" in page  # 4 100 invoiced - 250 paid in cash
+
+
 # -- cash book ------------------------------------------------------------------------
 
 

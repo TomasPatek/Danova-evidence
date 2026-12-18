@@ -62,7 +62,8 @@ Každá změna se zapíše do `audit.csv` i s původní hodnotou.
 
 ### 3b. Přiřaďte fakturu k zakázce dodatečně
 
-Funguje u každé nestornované faktury, i u uhrazené a převzaté z Air Bank.
+Funguje u každé nestornované faktury, i u uhrazené a převzaté z Air Bank. Zápisy úhrad
+v peněžním deníku se přesunou na novou zakázku spolu s fakturou.
 
 1. V detailu faktury v části *Údaje* vyberte v poli *Zakázka* zakázku stejného odběratele
    (nebo *bez zakázky*).
@@ -104,7 +105,9 @@ v Air Bank a převezměte znovu (původní nejdřív stornujte).
 ### 6. Stornujte chybnou fakturu
 
 1. V detailu neuhrazené faktury vyplňte v části *Storno* důvod a klikněte na *Stornovat fakturu*.
+   Je-li na fakturu už něco zaplaceno (i částečně), nejdřív zrušte úhradu.
 2. Faktura zůstane v evidenci i se svým číslem, jen je označená jako stornovaná a nemá QR platbu.
+   PDF faktury vystavené v aplikaci se přegeneruje s nápisem *STORNOVÁNO*.
 3. Vystavte novou, správnou fakturu.
 
 ## Jak ověřit, že to funguje

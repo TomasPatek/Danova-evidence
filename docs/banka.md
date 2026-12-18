@@ -38,7 +38,9 @@ peněžního deníku s kódem transakce jako číslem dokladu.
    - **Nezapisovat:** jen pro duplicitu nebo omyl, s uvedeným důvodem.
 5. Částečná úhrada nechá fakturu otevřenou, doplatek se spáruje sám. U přeplatku se do deníku
    zapíše skutečně přijatá částka.
-6. Chybné spárování vrátíte tlačítkem *Zrušit spárování*; zápis v deníku zmizí.
+6. Chybné spárování vrátíte tlačítkem *Zrušit spárování*; zmizí jen zápis v deníku vzniklý
+   z tohoto pohybu, ostatní (částečné) úhrady faktury zůstanou. Když naopak smažete zápis
+   v deníku nebo zrušíte úhradu faktury či dokladu, spárovaný pohyb se vrátí mezi nespárované.
 
 Notifikace uložené jako `.eml` můžete nahrát i ručně v *Bance → Nahrát notifikace ručně*,
 třeba za dobu před nastavením pošty. Stejná transakce se nikdy neuloží dvakrát. U ručně

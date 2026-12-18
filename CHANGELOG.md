@@ -6,6 +6,57 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
 
 ## [Nevydáno]
 
+### Opraveno
+
+- Zrušení spárování jednoho bankovního pohybu smazalo z deníku všechny úhrady faktury, i ostatní
+  částečné platby; druhý pohyb pak ukazoval na neexistující zápis a jeho zrušení končilo chybou.
+  Teď zmizí jen zápis z rušeného pohybu a stav faktury se přepočítá podle toho, co zbylo.
+- Smazání zápisu v deníku nebo zrušení úhrady faktury či dokladu nechávalo bankovní pohyb
+  spárovaný s neexistujícím zápisem. Pohyb se teď vrátí mezi nespárované; u upraveného
+  uhrazeného dokladu se spáruje s novým zápisem.
+- Přijatý doklad šlo uhradit dvakrát (dvojklik, souběh s bankou) a výdaj byl v deníku dvakrát.
+- Úprava nebo propojení uhrazeného dokladu z uzamčeného roku smazala jeho výdaj v deníku a pak
+  skončila chybou uzamčeného roku. Uzamčení se teď kontroluje předem.
+- Částečně uhrazenou fakturu šlo stornovat (příjem zůstal v deníku) a zrušením úhrady se
+  stornovaná faktura vracela mezi vystavené. Obojí je teď odmítnuto.
+- Storno faktury přegeneruje její PDF s nápisem *STORNOVÁNO* a bez QR platby.
+- Změna zakázky u uhrazené faktury nechávala příjem v deníku u původní zakázky (roční přehled
+  zakázek). Zápisy úhrad se teď přesunou s fakturou, také při úpravě částečně uhrazené faktury.
+- Částku částečně uhrazené faktury šlo snížit pod zaplacenou část a faktura pak nešla uzavřít.
+  Nižší částka je odmítnuta, částka rovná zaplacenému fakturu rovnou označí jako uhrazenou.
+- QR platba je na zbývající částku a u uhrazené faktury chybí.
+- Smazání jedné strany převodu mezi pokladnou a účtem nechalo druhou stranu a kontrola deníku
+  nic nehlásila. Smaže se teď celý převod a kontrola porovnává sloupce 6 a 7. Ruční zápis už
+  nejde uložit do sloupců 6/7 ani s neexistující zakázkou.
+- Majetek šlo měnit i po uzamčení roku a tím měnit odpisy za rok, za který je podané přiznání.
+- Při prodeji nebo likvidaci majetku se neuplatnila zbylá zůstatková cena. U vyřazení se teď
+  volí způsob (prodej, likvidace, jinak) a zůstatková cena je výdajem roku vyřazení. Nový sloupec
+  `zpusob_vyrazeni` v `majetek.csv` (starší soubory fungují beze změny).
+- Pohledávky k 31. 12. v ročním přehledu ukazují, co zbývalo uhradit (bez úhrad z ledna), a
+  navazující přijatý doklad se už nepočítá jako druhý závazek (ani v přehledu na úvodní stránce).
+- Zakázka počítá do nákladů i výdaje zapsané k zakázce přímo v deníku.
+- Obrovské číslo ve formuláři faktury a změněný formát číselné řady končily chybou serveru.
+- Zpráva v QR platbě mohla s hvězdičkami přesáhnout 60 znaků.
+- Výpadek spojení se schránkou při stahování pošty už nekončí chybou serveru: stav stahování se
+  vždy uloží a chyba se zobrazí na stránce Pošta.
+- Doklad z e-mailu se už nezaloží dvakrát, když se zprávu nepodaří přesunout do složky
+  Zpracováno; přesun se zkusí znovu při dalším stahování.
+- Neznámé a skryté e-maily se po čase znovu neobjevují: aplikace si pamatuje všechny zprávy,
+  které ve schránce zůstávají.
+- Notifikace a zůstatky Air Bank se přečtou i s nezlomitelnými mezerami v částce a se
+  znaménkem mínus „−“.
+- Vlastní účet se už nenabízí jako účet dodavatele, ani když je v nastavení zapsaný s předčíslím
+  z nul, s mezerami nebo jako IBAN.
+- Smazaný kontakt už nikdy nepředá své číslo novému kontaktu; kontakt s přijatými doklady nejde
+  smazat a šablona dodavatele na smazaný kontakt zapomene.
+- Uložení kontaktu už nepřepíše typ, který mezitím změnila pošta (odběratel → obojí).
+- Obnova ze zálohy odmítne přepsat existující data bez volby `--prepsat`; s ní se současná data
+  přesunou do složky `.pred-obnovou-…` a obnovené složky odpovídají záloze přesně.
+- Mezipaměť zálohy je v `data/.cache` (nezálohuje se) a po restartu kontejneru se nestahuje znovu.
+- Nečekaná odpověď z ARES už nezpůsobí chybu stránky, aplikace ohlásí, že ARES je nedostupný.
+- Chybný `BACKUP_TIME` nebo port v `.env` a chyba ve `firma.toml` se ohlásí srozumitelně česky
+  i s řádkem; dřív aplikace spadla nebo hlásila chybu 500 na každé stránce.
+
 ## [1.5.0] - 2026-12-14
 
 ### Přidáno

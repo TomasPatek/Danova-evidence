@@ -22,6 +22,7 @@ tiskopis Baloušek ET 328 (sloupce 1–23), takže součty můžete porovnat s p
    vklad) zapíšete v *Deník → Nový zápis*: směr, pokladna nebo účet, datum, částka,
    kategorie (sloupec ET 328) a text.
 3. **Výběr z účtu do pokladny a vklad z pokladny na účet** zapíšete v *Převod pokladna ↔ účet*.
+   Smazáním jedné strany převodu se smaže i druhá.
    Zapíše se jako průběžná položka (sloupce 6 a 7) a neovlivní příjmy ani výdaje.
 4. **Fotka dokladu** (příjmový nebo výdajový pokladní doklad, účtenka): přiložíte ji
    při *Označit jako uhrazenou* u faktury, u *Nového zápisu*, nebo dodatečně odkazem

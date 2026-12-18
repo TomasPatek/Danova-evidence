@@ -54,12 +54,12 @@ def start_scheduler(
         )
         log.info("Mail fetching every %d minutes", settings.posta_interval_min)
     if backup:
-        hour, _, minute = settings.backup_time.partition(":")
+        hour, minute = settings.backup_hour_minute
         scheduler.add_job(
             backup_now,
             "cron",
-            hour=int(hour or 2),
-            minute=int(minute or 30),
+            hour=hour,
+            minute=minute,
             args=(settings,),
             id="zaloha",
             max_instances=1,

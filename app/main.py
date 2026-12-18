@@ -18,7 +18,7 @@ from starlette.responses import Response
 from app import __version__
 from app.ares.client import AresClient, HttpAresClient
 from app.auth import LoginThrottle, PasswordStore
-from app.config import Settings
+from app.config import ConfigError, FirmaConfig, Settings
 from app.mail.imap import ImapMailbox
 from app.mail.scheduler import MailboxFactory, start_scheduler
 from app.mail.smtp import MailSender, SmtpSender
@@ -88,6 +88,12 @@ def create_app(
     settings.branding_dir.mkdir(parents=True, exist_ok=True)
     app.state.storage.ensure_layout()
 
+    try:
+        FirmaConfig.load(settings.firma_path)
+    except ConfigError as exc:
+        # Pages explain it too; the log tells whoever starts the container.
+        log.error("%s", exc)
+
     if not app.state.passwords.is_set():
         # Printed at WARNING so it is visible in `docker compose logs` by default.
         log.warning("První spuštění: kód pro nastavení hesla je %s", app.state.setup_token)
@@ -120,6 +126,10 @@ def create_app(
     @app.exception_handler(LockedYearError)
     async def locked_year(request: Request, exc: LockedYearError) -> Response:
         return render(request, "chyba.html", status_code=409, message=str(exc), code=409)
+
+    @app.exception_handler(ConfigError)
+    async def config_error(request: Request, exc: ConfigError) -> Response:
+        return render(request, "chyba.html", status_code=500, message=str(exc), code=500)
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> Response:

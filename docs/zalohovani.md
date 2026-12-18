@@ -87,6 +87,37 @@ Uchovává se 7 denních, 5 týdenních, 12 měsíčních a 10 ročních záloh.
    docker compose up -d
    ```
 
+### Obnova na stroji, kde už data jsou
+
+Obnova do složek `data` a `config`, ve kterých už něco je, se bez potvrzení odmítne
+(„Obnova neproběhla: Složky … nejsou prázdné“). Složka `config/rclone` se nepočítá,
+tu k obnově potřebujete.
+
+1. Zastavte aplikaci, aby během obnovy nic nezapisovala:
+
+   ```sh
+   docker compose stop app
+   ```
+
+2. Spusťte obnovu s volbou `--prepsat` (případně s číslem zálohy před ní):
+
+   ```sh
+   docker compose run --rm app python -m app.backup obnovit --prepsat
+   ```
+
+   Záloha se nejdřív celá stáhne do pomocné složky. Teprve když se to povede, přesune se
+   současný obsah `data` a `config` do složky `.pred-obnovou-RRRRMMDD-HHMMSS` uvnitř nich
+   a na jeho místo přijdou soubory ze zálohy. Nic se nemaže: soubory, které v záloze
+   nejsou (novější roky, zámky roků, přílohy), najdete v `.pred-obnovou-…`. Složka
+   `config/rclone` zůstane, jak je.
+3. Spusťte aplikaci (`docker compose up -d`) a zkontrolujte evidenci. Když je vše v pořádku,
+   složky `data/.pred-obnovou-…` a `config/.pred-obnovou-…` smažte; dokud existují,
+   zálohují se s ostatními daty.
+
+Mezipaměť programu restic a pomocná složka pro obnovu jsou v `data/.cache`, aby přežily
+restart kontejneru (jeho `/tmp` je jen v paměti). Složka `data/.cache` se nezálohuje
+a můžete ji kdykoli smazat.
+
 Postup zálohy a obnovy ověřuje automatický test `test_restore_on_a_clean_machine`.
 Zálohu lze spustit i ručně: `docker compose exec app python -m app.backup`.
 
@@ -117,6 +148,10 @@ Archiv obsahuje citlivé údaje, ukládejte ho na místo, kam nemá přístup ni
   přihlášení do cloudu. Spusťte znovu `rclone config` (krok 1).
 - **„wrong password or no key found“:** `RESTIC_PASSWORD` se liší od hesla, se kterým bylo
   úložiště založeno.
+- **„Obnova neproběhla: Složky … nejsou prázdné“:** obnovujete do složek s daty. Buď
+  použijte prázdné složky, nebo postup „Obnova na stroji, kde už data jsou“.
+- **V evidenci po obnově něco chybí:** záznamy z doby po záloze jsou ve složce
+  `data/.pred-obnovou-…`; potřebné soubory odtud zkopírujte zpět (aplikace musí stát).
 - **Aplikace po obnově chce znovu nastavit heslo:** v obnovených datech chybí `config/auth.json`.
 - **Po obnově se nelze přihlásit, i když je heslo správné:** chybí `SECRET_KEY` v `.env` nebo
   `config/.secret_key`; přihlaste se znovu, staré relace neplatí.

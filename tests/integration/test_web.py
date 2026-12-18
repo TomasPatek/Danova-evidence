@@ -280,3 +280,13 @@ def test_setup_code_is_logged_when_generated(
     with caplog.at_level("WARNING"):
         app = create_app(no_token, ares=FakeAres())
     assert app.state.setup_token in caplog.text
+
+
+def test_broken_firma_toml_shows_readable_error_page(
+    client: TestClient, settings: Settings
+) -> None:
+    complete_wizard(client)
+    settings.firma_path.write_text('[firma]\nnazev = "Jana\n', "utf-8")
+    resp = client.get("/")
+    assert resp.status_code == 500
+    assert "firma.toml" in resp.text and "na řádku 2" in resp.text

@@ -38,7 +38,7 @@ Leží vedle `docker-compose.yml`. Do repozitáře nikdy nepatří; vzor je `.en
 | `IMAP_SLOZKA_ZPRACOVANO` | Složka pro zpracované zprávy, výchozí `Zpracováno`. Aplikace ji založí. |
 | `BACKUP_REPOSITORY` | Kam ukládat noční zálohu: `rclone:<remote>:<složka>` pro cloud, nebo cesta. Viz [zálohování](zalohovani.md). |
 | `RESTIC_PASSWORD` | Heslo, kterým jsou zálohy šifrované. Uložte ho i mimo server. |
-| `BACKUP_TIME` | Čas noční zálohy, výchozí `02:30`. |
+| `BACKUP_TIME` | Čas noční zálohy ve tvaru `HH:MM`, výchozí `02:30`. |
 | `POSTA_INTERVAL_MIN` | Jak často stahovat poštu v minutách, výchozí `15`; `0` = jen ručně. |
 | `SMTP_HOST`, `SMTP_PORT` | Server pro odesílání faktur. Port `465` (šifrované spojení) nebo `587` (STARTTLS). |
 | `SMTP_USER`, `SMTP_PASSWORD` | Přihlášení k odchozí poště. Použijte heslo pro aplikace, pokud ho schránka umožňuje. |
@@ -117,8 +117,13 @@ a barevné vzorky barvám z `theme.css`.
 
 ## Časté problémy
 
-- **Po úpravě `firma.toml` aplikace hlásí chybu:** soubor má chybnou syntaxi TOML. Text musí
-  být v uvozovkách, čísla a `true`/`false` bez nich.
+- **Po úpravě `firma.toml` aplikace hlásí chybu:** soubor má chybnou syntaxi TOML nebo
+  hodnotu špatného typu. Chybová stránka i log (`docker compose logs app`) uvádějí řádek
+  nebo položku. Text musí být v uvozovkách, čísla a `true`/`false` bez nich
+  (`pocatecni_cislo = 5`, ne `"5"`). Po opravě stačí obnovit stránku.
+- **Aplikace se po úpravě `.env` nespustí:** v logu (`docker compose logs app`) je věta,
+  která proměnná je špatně, např. „BACKUP_TIME v .env musí být čas ve tvaru HH:MM“ nebo
+  „SMTP_PORT v .env musí být celé číslo“. Opravte ji a spusťte `docker compose up -d`.
 - **Barvy se nezměnily:** prohlížeč drží starý soubor. Obnovte stránku se Shift.
 - **Logo se nezobrazí:** soubor se musí jmenovat přesně `logo.svg` nebo `logo.png`.
 - **Odeslání faktury hlásí „Server odmítl přihlášení“:** zkontrolujte `SMTP_USER` a `SMTP_PASSWORD`.

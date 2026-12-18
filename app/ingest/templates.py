@@ -41,6 +41,18 @@ class SupplierTemplates:
             data[ico] = {k: values[k] for k in LEARNED if values.get(k) not in (None, "")}
             atomic_write_text(self.path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
+    def forget_contact(self, kontakt_id: str) -> None:
+        """Drop a deleted contact from the templates; the rest of what was learned stays."""
+        with file_lock(self.path):
+            data = self._load()
+            changed = False
+            for tpl in data.values():
+                if isinstance(tpl, dict) and tpl.get("kontakt_id") == kontakt_id:
+                    del tpl["kontakt_id"]
+                    changed = True
+            if changed:
+                atomic_write_text(self.path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
     def apply(self, ex: Extraction) -> bool:
         tpl = self.get(str(ex.get("dodavatel_ico") or ""))
         if not tpl:

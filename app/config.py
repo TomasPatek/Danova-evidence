@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import tomllib
 from dataclasses import asdict, dataclass, field, fields
@@ -14,6 +15,33 @@ import tomli_w
 from app.storage.atomic import atomic_write_text
 
 INVOICE_NUMBER_FORMATS = ("RRRRNNNN", "RRRRNNN")
+
+_TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
+
+
+class ConfigError(Exception):
+    """Invalid configuration (.env or firma.toml); the message is Czech and names the fix."""
+
+
+def parse_time(value: str) -> tuple[int, int]:
+    """``HH:MM`` → (hour, minute); ValueError for anything else."""
+    m = _TIME_RE.match(value.strip())
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        raise ValueError(value)
+    return int(m.group(1)), int(m.group(2))
+
+
+def _env_int(name: str, default: int) -> int:
+    value = (os.environ.get(name) or "").strip()
+    if not value:
+        return default
+    try:
+        return int(value)
+    except ValueError:
+        raise ConfigError(
+            f"{name} v .env musí být celé číslo (nyní „{value}“). Opravte .env "
+            "a spusťte docker compose up -d."
+        ) from None
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -52,6 +80,19 @@ class Settings:
     # Never printed: excluded from repr so it cannot end up in a log line.
     smtp_password: str = field(default="", repr=False)
 
+    def __post_init__(self) -> None:
+        try:
+            parse_time(self.backup_time)
+        except ValueError:
+            raise ConfigError(
+                f"BACKUP_TIME v .env musí být čas ve tvaru HH:MM, např. 02:30 "
+                f"(nyní „{self.backup_time}“). Opravte .env a spusťte docker compose up -d."
+            ) from None
+
+    @property
+    def backup_hour_minute(self) -> tuple[int, int]:
+        return parse_time(self.backup_time)
+
     @property
     def branding_dir(self) -> Path:
         return self.config_dir / "branding"
@@ -72,22 +113,22 @@ class Settings:
             config_dir=config_dir,
             secret_key=os.environ.get("SECRET_KEY") or _persisted_secret(config_dir),
             cookie_secure=_env_bool("COOKIE_SECURE", False),
-            session_max_age=int(os.environ.get("SESSION_MAX_AGE", 12 * 3600)),
+            session_max_age=_env_int("SESSION_MAX_AGE", 12 * 3600),
             setup_token=os.environ.get("SETUP_TOKEN") or None,
             log_level=os.environ.get("LOG_LEVEL", "INFO").upper(),
             imap_host=os.environ.get("IMAP_HOST", ""),
             imap_user=os.environ.get("IMAP_USER", ""),
-            imap_port=int(os.environ.get("IMAP_PORT") or 993),
+            imap_port=_env_int("IMAP_PORT", 993),
             imap_security=(os.environ.get("IMAP_SECURITY") or "ssl").strip().lower(),
             imap_done_folder=os.environ.get("IMAP_SLOZKA_ZPRACOVANO") or "Zpracováno",
-            posta_interval_min=int(os.environ.get("POSTA_INTERVAL_MIN") or 15),
+            posta_interval_min=_env_int("POSTA_INTERVAL_MIN", 15),
             imap_password=os.environ.get("IMAP_PASSWORD", ""),
             backup_repository=os.environ.get("BACKUP_REPOSITORY", ""),
             backup_time=os.environ.get("BACKUP_TIME") or "02:30",
             restic_password=os.environ.get("RESTIC_PASSWORD", ""),
             smtp_host=os.environ.get("SMTP_HOST", ""),
             smtp_user=os.environ.get("SMTP_USER", ""),
-            smtp_port=int(os.environ.get("SMTP_PORT") or 465),
+            smtp_port=_env_int("SMTP_PORT", 465),
             smtp_security=_smtp_security(),
             smtp_from=os.environ.get("SMTP_FROM", ""),
             smtp_password=os.environ.get("SMTP_PASSWORD", ""),
@@ -167,13 +208,18 @@ class FirmaConfig:
     def load(cls, path: Path) -> FirmaConfig:
         if not path.exists():
             return cls()
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        try:
+            data = tomllib.loads(path.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError as exc:
+            raise ConfigError(_toml_message(path, exc)) from None
+        except UnicodeDecodeError:
+            raise ConfigError(f"Soubor {path} není uložený v kódování UTF-8.") from None
         return cls(
-            firma=_section(Firma, data.get("firma")),
-            banka=_section(Banka, data.get("banka")),
-            fakturace=_section(Fakturace, data.get("fakturace")),
-            evidence=_section(Evidence, data.get("evidence")),
-            aplikace=_section(Aplikace, data.get("aplikace")),
+            firma=_section(Firma, data, "firma", path),
+            banka=_section(Banka, data, "banka", path),
+            fakturace=_section(Fakturace, data, "fakturace", path),
+            evidence=_section(Evidence, data, "evidence", path),
+            aplikace=_section(Aplikace, data, "aplikace", path),
         )
 
     def save(self, path: Path) -> None:
@@ -181,12 +227,45 @@ class FirmaConfig:
         atomic_write_text(path, header + tomli_w.dumps(asdict(self)))
 
 
-def _section[T](cls: type[T], data: Any) -> T:
-    if not isinstance(data, dict):
+_FIX_HINT = "Opravte ho v textovém editoru (popis v docs/konfigurace.md) a obnovte stránku."
+
+
+def _toml_message(path: Path, exc: tomllib.TOMLDecodeError) -> str:
+    text = str(exc)
+    m = re.search(r"\s*\(at line (\d+), column (\d+)\)$", text)
+    where = ""
+    if m:
+        where = f" na řádku {m.group(1)}, sloupec {m.group(2)}"
+        text = text[: m.start()]
+    elif "end of document" in text:
+        where = " na konci souboru"
+    return f"Soubor {path} má chybu v zápisu{where} ({text}). {_FIX_HINT}"
+
+
+_TYPE_NAMES = {
+    "str": (str, "text v uvozovkách"),
+    "int": (int, "celé číslo"),
+    "bool": (bool, "true nebo false"),
+}
+
+
+def _section[T](cls: type[T], data: dict[str, Any], name: str, path: Path) -> T:
+    section = data.get(name)
+    if section is None:
         return cls()
+    if not isinstance(section, dict):
+        raise ConfigError(f"Soubor {path}: [{name}] musí být sekce. {_FIX_HINT}")
     known = {f.name: f for f in fields(cls)}  # type: ignore[arg-type]
     values = {}
-    for key, value in data.items():
-        if key in known:
-            values[key] = value
+    for key, value in section.items():
+        if key not in known:
+            continue
+        expected, label = _TYPE_NAMES[str(known[key].type)]
+        # bool is a subclass of int, but `pocatecni_cislo = true` is still a mistake.
+        if not isinstance(value, expected) or (expected is int and isinstance(value, bool)):
+            raise ConfigError(
+                f"Soubor {path}: v sekci [{name}] musí být {key} {label} (nyní {value!r}). "
+                f"{_FIX_HINT}"
+            )
+        values[key] = value
     return cls(**values)

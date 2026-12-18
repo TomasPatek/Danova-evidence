@@ -13,6 +13,8 @@ from fastapi.testclient import TestClient
 from lxml import etree
 from pyzbar.pyzbar import decode
 
+from app.contacts import KONTAKTY_SCHEMA
+from app.storage.csvformat import ColumnKind
 from tests.conftest import FakeAres, FakeMailer, complete_wizard, get_csrf
 
 XSD = Path(__file__).parents[1] / "fixtures" / "isdoc" / "isdoc-invoice-6.0.2.xsd"
@@ -186,6 +188,61 @@ def test_contact_with_invoice_cannot_be_deleted(ready: TestClient) -> None:
     resp = ready.post(f"/kontakty/{cid}/smazat", data={"csrf_token": token(ready)})
     assert resp.status_code == 400
     assert "nejde smazat" in resp.text
+
+
+def _received_doc(client: TestClient, kontakt_id: str, year: int = 2025) -> None:
+    from app.received import DOKLADY_SCHEMA
+
+    storage = client.app.state.storage  # type: ignore[attr-defined]
+    row = {c.name: "" if c.kind is ColumnKind.TEXT else None for c in DOKLADY_SCHEMA.columns}
+    row.update(id=f"PD{year}-001", kontakt_id=kontakt_id)
+    storage.table(DOKLADY_SCHEMA, year).insert(row)
+
+
+def test_contact_with_received_document_cannot_be_deleted(ready: TestClient) -> None:
+    cid = new_contact(ready, typ="dodavatel")
+    _received_doc(ready, cid, year=2025)  # an older year than the current one
+    resp = ready.post(f"/kontakty/{cid}/smazat", data={"csrf_token": token(ready)})
+    assert resp.status_code == 400
+    assert "nejde smazat" in resp.text
+    assert ready.get(f"/kontakty/{cid}").status_code == 200
+
+
+def test_deleted_contact_id_is_never_reused(ready: TestClient) -> None:
+    from app.ingest.templates import SupplierTemplates
+
+    new_contact(ready, nazev="První")
+    second = new_contact(ready, nazev="Druhý")
+    templates = SupplierTemplates(ready.app.state.storage.data_dir)  # type: ignore[attr-defined]
+    templates.learn("00006947", {"kontakt_id": second, "kategorie": 17})
+    resp = ready.post(f"/kontakty/{second}/smazat", data={"csrf_token": token(ready)})
+    assert resp.status_code == 303
+    # The supplier template no longer assigns mail to the deleted contact...
+    assert templates.get("00006947") == {"kategorie": 17}
+    # ...and its id is not handed out to the next contact.
+    assert new_contact(ready, nazev="Třetí") == "K0003"
+
+
+def test_contact_edit_keeps_type_changed_meanwhile(ready: TestClient) -> None:
+    cid = new_contact(ready, nazev="Petr")
+    page = ready.get(f"/kontakty/{cid}").text
+    assert 'name="puvodni_typ" value="odběratel"' in page
+    # While the form is open, the mail job turns the customer into a supplier as well.
+    ready.app.state.storage.table(KONTAKTY_SCHEMA).update(cid, {"typ": "obojí"})  # type: ignore[attr-defined]
+    fields = {
+        "typ": "odběratel",
+        "nazev": "Petr Nový",
+        "ulice": "Dlouhá 1",
+        "mesto": "Brno",
+        "psc": "60200",
+        "email": "petr@example.cz",
+    }
+    orig = {f"puvodni_{k}": v for k, v in fields.items()} | {"puvodni_nazev": "Petr"}
+    resp = ready.post(f"/kontakty/{cid}", data={"csrf_token": token(ready), **fields, **orig})
+    assert resp.status_code == 303
+    rec = ready.app.state.storage.table(KONTAKTY_SCHEMA).get(cid)  # type: ignore[attr-defined]
+    assert rec["nazev"] == "Petr Nový"
+    assert rec["typ"] == "obojí"
 
 
 def test_contact_save_and_continue(ready: TestClient) -> None:

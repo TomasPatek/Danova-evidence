@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import secrets
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -107,6 +110,9 @@ def _draft_from_form(form: FormData) -> tuple[InvoiceDraft | None, list[FormLine
         draft_lines.append(DraftLine(line.popis, qty, line.jednotka, price))
     issued = parse_date(str(form.get("datum_vystaveni", "")), "datum vystavení", errors)
     due = parse_date(str(form.get("datum_splatnosti", "")), "datum splatnosti", errors)
+    if issued is not None and issued > date.today():
+        # Numbers run in order of issue; a future date would break that order.
+        errors.append("Datum vystavení nesmí být v budoucnosti.")
     if errors or issued is None or due is None:
         return None, lines, errors
     draft = InvoiceDraft(
@@ -120,7 +126,42 @@ def _draft_from_form(form: FormData) -> tuple[InvoiceDraft | None, list[FormLine
     return draft, lines, errors
 
 
+class _SubmittedForms:
+    """Which new-invoice form (by its one-time id) produced which invoice.
+
+    Back + Submit again, a reload of the POST or a double click send the same form
+    once more; it must not issue a second invoice. Kept in memory, the last few hundred.
+    """
+
+    def __init__(self, size: int = 500) -> None:
+        self._done: OrderedDict[str, str] = OrderedDict()
+        self._lock = threading.Lock()
+        self._size = size
+
+    def get(self, form_id: str) -> str | None:
+        with self._lock:
+            return self._done.get(form_id) if form_id else None
+
+    def add(self, form_id: str, cislo: str) -> None:
+        if not form_id:
+            return
+        with self._lock:
+            self._done[form_id] = cislo
+            while len(self._done) > self._size:
+                self._done.popitem(last=False)
+
+
+def _submitted(request: Request) -> _SubmittedForms:
+    state = request.app.state
+    if not hasattr(state, "submitted_invoice_forms"):
+        state.submitted_invoice_forms = _SubmittedForms()
+    forms: _SubmittedForms = state.submitted_invoice_forms
+    return forms
+
+
 def _form_page(request: Request, status_code: int = 200, **ctx: Any) -> Response:
+    if not ctx.get("edit_cislo"):
+        ctx.setdefault("form_id", secrets.token_urlsafe(16))
     current = ctx.get("v", {}).get("zakazka_id", "")
     jobs = [
         j
@@ -209,6 +250,10 @@ async def invoice_total_preview(request: Request) -> Response:
 @router.post("/nova")
 async def invoice_issue(request: Request) -> Response:
     form = await request.form()
+    form_id = str(form.get("form_id", ""))[:64]
+    done = _submitted(request).get(form_id)
+    if done is not None:
+        return RedirectResponse(f"/faktury/{done}?opakovane=1", status_code=303)
     draft, lines, errors = _draft_from_form(form)
     values = {
         k: str(form.get(k, ""))
@@ -220,6 +265,7 @@ async def invoice_issue(request: Request) -> Response:
         except InvoiceError as exc:
             errors = str(exc).splitlines()
         else:
+            _submitted(request).add(form_id, record["cislo"])
             log.info("Invoice issued")
             return RedirectResponse(f"/faktury/{record['cislo']}?nova=1", status_code=303)
     while len(lines) < BLANK_LINES:
@@ -232,6 +278,7 @@ async def invoice_issue(request: Request) -> Response:
         lines=lines,
         errors=errors,
         total=sum_money(totals) if totals else None,
+        form_id=form_id or secrets.token_urlsafe(16),
     )
 
 

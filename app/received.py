@@ -37,7 +37,7 @@ from app.jobs import ZAKAZKY_SCHEMA
 from app.journal import Account, EntryDraft, Journal, JournalError, PaymentMethod
 from app.money import ZERO
 from app.storage import CsvTable, LockedYearError, Record, Storage
-from app.storage.atomic import atomic_write_bytes
+from app.storage.atomic import atomic_write_bytes, file_lock
 from app.storage.csvformat import Column, ColumnKind, TableSchema
 from app.tax.categories import EXPENSE_COLUMNS, Direction
 
@@ -260,7 +260,11 @@ class ReceivedDocs:
             samostatny=False,
         )
         record.update(values)
-        record["id"] = f"PD{year}-{max((_seq(r['id']) for r in rows), default=0) + 1:03d}"
+        # Numbers of discarded documents are not reused (the audit log remembers them).
+        used = {r["id"] for r in rows} | self.storage.audit.created_ids(
+            f"{year}/{DOKLADY_SCHEMA.name}"
+        )
+        record["id"] = f"PD{year}-{max((_seq(i) for i in used), default=0) + 1:03d}"
         return record
 
     def upload(
@@ -373,6 +377,9 @@ class ReceivedDocs:
         errors = self._validate(c, today or date.today())
         if errors:
             raise ReceivedError("\n".join(errors))
+        target_year = (today or date.today()).year if doc_id is None else (year_of(doc_id) or 0)
+        if self.storage.is_locked(target_year):
+            raise LockedYearError(target_year)  # before a supplier contact is created
         kontakt_id = self._contact_for(c)
         values: Record = {
             "typ": c.typ if c.typ in {t.value for t in DocType} else DocType.OTHER.value,
@@ -462,6 +469,12 @@ class ReceivedDocs:
     def pay(
         self, doc_id: str, when: date, method: PaymentMethod, kod_transakce: str = ""
     ) -> Record:
+        self.require(doc_id)  # an unknown id fails here, with the usual message
+        # One payment at a time: a second one at once would write the expense twice.
+        with file_lock(self.table(year_of(doc_id) or 0).path.with_name("platby")):
+            return self._pay(doc_id, when, method, kod_transakce)
+
+    def _pay(self, doc_id: str, when: date, method: PaymentMethod, kod_transakce: str) -> Record:
         doc = self.require(doc_id)
         if doc["navazuje_na"]:
             raise ReceivedError(
@@ -639,12 +652,20 @@ class ReceivedDocs:
         draft: InvoiceDraft,
         vs: str = "",
         source: str = "Air Bank",
+        paid: tuple[date, PaymentMethod] | None = None,
     ) -> Record:
-        """Move a queued own invoice into the issued invoices and drop it from the queue."""
+        """Move a queued own invoice into the issued invoices and drop it from the queue.
+
+        ``paid`` (date, method) records the payment the invoice says already arrived.
+        """
         doc = self.require(doc_id)
         path = self.file_path(doc)
         if doc["typ"] != OWN_INVOICE_TYPE or doc["stav"] != DocState.REVIEW or path is None:
             raise ReceivedError("Tento doklad nejde převzít jako vydanou fakturu.")
+        # Both writes must be possible before anything is created (invoice, PDF, contact).
+        for year in (year_of(doc_id) or 0, draft.datum_vystaveni.year):
+            if self.storage.is_locked(year):
+                raise LockedYearError(year)
         draft.kontakt_id = draft.kontakt_id or self._customer_for(customer)
         try:
             record = InvoiceService(self.storage, self.firma).import_external(
@@ -653,6 +674,16 @@ class ReceivedDocs:
         except InvoiceError as exc:
             raise ReceivedError(str(exc)) from exc
         self.discard(doc_id)
+        if paid is not None:
+            try:
+                record = InvoiceService(self.storage, self.firma).mark_paid(
+                    record["cislo"], paid[0], method=paid[1]
+                )
+            except InvoiceError as exc:
+                raise ReceivedError(
+                    f"Faktura {record['cislo']} je převzatá, ale úhradu nešlo zapsat: {exc} "
+                    "Zapište ji v detailu faktury."
+                ) from exc
         return record
 
     def _customer_for(self, c: Customer) -> str:

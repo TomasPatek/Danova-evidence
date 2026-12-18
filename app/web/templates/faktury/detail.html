@@ -14,6 +14,7 @@
 {% include "_errors.html" %}
 {% if request.query_params.get("nova") %}<div class="alert alert-info" role="status">Faktura vystavena. Zkontrolujte PDF a pošlete ji odběrateli.</div>{% endif %}
 {% if inv.zdroj %}<div class="alert alert-info" role="status">Faktura převzatá z {{ inv.zdroj }}. PDF je originál; opravy dělejte tam, kde faktura vznikla.</div>{% endif %}
+{% if request.query_params.get("opakovane") %}<div class="alert alert-warning" role="status">Tento formulář už byl odeslán a faktura {{ inv.cislo }} je vystavená, druhá se nevystavila. Další fakturu založíte tlačítkem <a href="/faktury/nova">Nová faktura</a>.</div>{% endif %}
 {% if request.query_params.get("prevzato") %}<div class="alert alert-info" role="status">Faktura převzata. Platby se k ní budou párovat podle variabilního symbolu.</div>{% endif %}
 {% if request.query_params.get("upraveno") %}<div class="alert alert-info" role="status">Faktura upravena a PDF vytvořeno znovu.{% if inv.datum_odeslani %} Odběrateli už byla odeslána původní verze, <a href="/faktury/{{ inv.cislo }}/odeslat">pošlete mu opravenou</a>.{% endif %}</div>{% endif %}
 {% if request.query_params.get("zakazka") %}<div class="alert alert-info" role="status">Zakázka u faktury změněna. PDF faktury zůstává, jak bylo vystaveno.</div>{% endif %}
@@ -90,7 +91,7 @@
         <label>Datum úhrady
           <input type="date" name="datum_uhrady" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}" required>
         </label>
-        <label>Částka <span class="muted">(menší = částečná úhrada)</span>
+        <label>Částka (Kč)
           <input type="text" name="castka" inputmode="decimal" value="{{ remaining | amount_input }}" autocomplete="off">
         </label>
         <label>Způsob úhrady
@@ -103,7 +104,7 @@
       <label>Fotka dokladu <span class="muted">(nepovinné; např. příjmový pokladní doklad u platby v hotovosti)</span>
         <input type="file" name="priloha" accept="image/jpeg,image/png,application/pdf">
       </label>
-      <p class="muted">Úhrada se zapíše do peněžního deníku: hotově do pokladny, jinak na účet. Úhrada před začátkem evidence se do deníku nezapisuje.</p>
+      <p class="muted">Menší částka je částečná úhrada, faktura zůstane otevřená. Úhrada se zapíše do peněžního deníku: hotově do pokladny, jinak na účet; úhrada před začátkem evidence se do deníku nezapisuje.</p>
       <button type="submit" class="primary">{{ "Zapsat úhradu" if journal_rows else "Označit jako uhrazenou" }}</button>
     </form>
     {% endif %}

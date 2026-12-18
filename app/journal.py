@@ -299,8 +299,12 @@ class Journal:
 
     def _record(self, rows: list[Record], d: EntryDraft, year: int) -> Record:
         transit = d.kategorie in (TRANSIT_INCOME, TRANSIT_EXPENSE)
+        # Ids of deleted rows are not reused: a bank movement may still name them.
+        used = {r["id"] for r in rows} | self.storage.audit.created_ids(
+            f"{year}/{DENIK_SCHEMA.name}"
+        )
         return {
-            "id": f"D{year}-{max((_id_seq(r['id']) for r in rows), default=0) + 1:04d}",
+            "id": f"D{year}-{max((_id_seq(i) for i in used), default=0) + 1:04d}",
             "datum_uhrady": d.datum,
             "cislo_dokladu": self._number(rows, d),
             "doklad_id": d.doklad_id,

@@ -6,6 +6,14 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
 
 ## [Nevydáno]
 
+### Přidáno
+
+- Detail faktury ukazuje, kolik je zaplaceno a kolik zbývá, se všemi úhradami v deníku. Úhradu
+  jde zadat i částečnou (pole *Částka*). Zbývající částku ukazuje i seznam faktur, úvodní
+  stránka počítá v neuhrazených jen zbytek a zakázka v *uhrazeno* i částečné úhrady.
+- Vaše faktura z Air Bank, na které stojí, že je už zaplacená (např. hotově), se převezme jako
+  uhrazená a příjem se zapíše do deníku. Při převzetí jde úhradu zaškrtnout nebo vypnout.
+
 ### Opraveno
 
 - Zrušení spárování jednoho bankovního pohybu smazalo z deníku všechny úhrady faktury, i ostatní
@@ -15,6 +23,9 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
   spárovaný s neexistujícím zápisem. Pohyb se teď vrátí mezi nespárované; u upraveného
   uhrazeného dokladu se spáruje s novým zápisem.
 - Přijatý doklad šlo uhradit dvakrát (dvojklik, souběh s bankou) a výdaj byl v deníku dvakrát.
+  Úhrady dokladu i faktury se teď zapisují jedna po druhé, ani dva požadavky v tutéž chvíli
+  nezapíšou platbu dvakrát.
+- Jeden zápis úhrady dokladu šlo spárovat se dvěma pohyby v bance (např. ze staré stránky).
 - Úprava nebo propojení uhrazeného dokladu z uzamčeného roku smazala jeho výdaj v deníku a pak
   skončila chybou uzamčeného roku. Uzamčení se teď kontroluje předem.
 - Částečně uhrazenou fakturu šlo stornovat (příjem zůstal v deníku) a zrušením úhrady se
@@ -55,7 +66,31 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
 - Mezipaměť zálohy je v `data/.cache` (nezálohuje se) a po restartu kontejneru se nestahuje znovu.
 - Nečekaná odpověď z ARES už nezpůsobí chybu stránky, aplikace ohlásí, že ARES je nedostupný.
 - Chybný `BACKUP_TIME` nebo port v `.env` a chyba ve `firma.toml` se ohlásí srozumitelně česky
-  i s řádkem; dřív aplikace spadla nebo hlásila chybu 500 na každé stránce.
+  i s řádkem; dřív aplikace spadla nebo hlásila chybu 500 na každé stránce. `BACKUP_TIME`
+  může být i celá hodina (`3`), jako dřív.
+- Smazání jednoho ze dvou stejných převodů ve stejný den mohlo smazat polovinu každého z nich.
+- Obnova na čistém stroji odmítala pokračovat kvůli souboru `.secret_key`, který si příkaz
+  obnovy sám vytvořil.
+- Změna zakázky u faktury z uzamčeného roku přesunula zápisy úhrad v deníku a pak skončila
+  chybou. Teď nezmění nic.
+- Úhradu stornované faktury (z dat před touto verzí) jde zrušit tlačítkem v detailu faktury.
+- Částky ve zprávách a v návrzích párování banky jsou v českém formátu (1 000,00).
+- Nesmyslný rok v adrese (`?rok=9999`, číslo dokladu z jiného tisíciletí) nebo v datu ve
+  formuláři končil chybou serveru, u začátku evidence i zacyklením. Teď stránka hlásí, že
+  neexistuje, a formulář datum odmítne. Začátek evidence musí být mezi rokem 2000 a koncem
+  příštího roku a v uzamčeném roce ho ani počáteční stavy změnit nejde.
+- Úhrada před začátkem evidence se do deníku nezapisuje (správně); detail faktury i dokladu to
+  teď říká, místo aby úhrada v deníku tiše chyběla.
+- Potvrzení dokladu nebo převzetí faktury z Air Bank do uzamčeného roku už nezaloží kontakt,
+  fakturu ani PDF a pak neskončí chybou: uzamčení se kontroluje předem.
+- Tisk peněžního deníku ve sloupcích ET 328 se vejde na šířku A4 se všemi 23 sloupci; dřív
+  tisk sloupce 14–23 usekl.
+- Čísla smazaných dokladů (`PD…`) a zápisů v deníku (`D…`) se znovu nepřidělují; staré odkazy
+  (bankovní pohyb, šablona) tak nemůžou ukázat na jiný záznam.
+- Karta majetku založená z dokladu má datum pořízení z dokladu, ne dnešní.
+- Opětovné odeslání formuláře nové faktury (tlačítko Zpět a znovu Vystavit, dvojklik)
+  nevystaví druhou fakturu, ale otevře tu už vystavenou. Datum vystavení nesmí být
+  v budoucnosti.
 
 ## [1.5.0] - 2026-12-14
 

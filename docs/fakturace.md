@@ -46,8 +46,11 @@ Dokončená zakázka bez faktury se zobrazí na *Přehledu* jako upozornění.
 4. Celková částka se počítá průběžně. Klikněte na *Vystavit fakturu*.
 
 Číslo faktury přidělí aplikace (řada bez děr, např. `20260001`) a je zároveň variabilním
-symbolem. Datum vystavení nesmí být dřív než u poslední faktury téhož roku, aby čísla šla
-popořadě. Smazat fakturu nejde, jen stornovat.
+symbolem. Datum vystavení nesmí být dřív než u poslední faktury téhož roku ani v budoucnosti,
+aby čísla šla popořadě. Smazat fakturu nejde, jen stornovat.
+
+Formulář nové faktury se odešle jen jednou: když se vrátíte tlačítkem *Zpět* a odešlete ho
+znovu (nebo na tlačítko kliknete dvakrát), druhá faktura se nevystaví a otevře se ta první.
 
 ### 3a. Opravte vystavenou fakturu
 
@@ -80,8 +83,12 @@ na váš účet a ve frontě *Ke kontrole* ji označí jako *vaše faktura*.
 
 1. Otevřete ji, zkontrolujte číslo, odběratele (vyberte existující kontakt, nebo se založí nový),
    data, částku a popis.
-2. Klikněte na *Převzít do vydaných faktur*. Faktura bude mezi vydanými pod svým číslem
-   a s původním PDF z Air Bank. Pokud už na účet dorazila platba se stejným VS, rovnou se spáruje.
+2. Stojí-li na faktuře, že je už zaplacená (*Zaplaceno*, *Forma úhrady: hotově*), je v části
+   *Úhrada* zaškrtnuté *Už je zaplaceno* s datem a způsobem úhrady. Zkontrolujte je, nebo
+   zaškrtnutí zrušte.
+3. Klikněte na *Převzít do vydaných faktur*. Faktura bude mezi vydanými pod svým číslem
+   a s původním PDF z Air Bank. Zaplacená se převezme jako uhrazená a příjem se zapíše do
+   deníku. Pokud už na účet dorazila platba se stejným VS, rovnou se spáruje.
 
 Air Bank i aplikace mají jednu společnou číselnou řadu: další faktura vystavená v aplikaci
 dostane číslo po nejvyšší převzaté. Převzatou fakturu v aplikaci neupravujete; opravte ji
@@ -100,7 +107,14 @@ v Air Bank a převezměte znovu (původní nejdřív stornujte).
 2. V části *Úhrada* zadejte datum, kdy peníze přišly, způsob úhrady a u platby na účet
    *Kód transakce* z notifikace banky. Klikněte na *Označit jako uhrazenou*. Úhrada se zapíše
    do peněžního deníku.
-3. Omylem zadanou úhradu vrátíte tlačítkem *Zrušit úhradu*.
+3. **Částečná úhrada:** v poli *Částka* je předvyplněno, kolik zbývá. Zapíšete-li menší
+   částku, faktura zůstane neuhrazená a detail ukáže *Zaplaceno … z …, zbývá …* se všemi
+   úhradami. Další platbu zapíšete stejně (*Zapsat úhradu*); s poslední se faktura uzavře.
+   Seznam faktur u částečně uhrazené faktury ukazuje zbývající částku.
+4. Omylem zadanou úhradu vrátíte tlačítkem *Zrušit úhradu* (zruší všechny úhrady faktury;
+   jednu platbu z banky zrušíte v *Bance* tlačítkem *Zrušit spárování*).
+5. Úhrada s datem před začátkem evidence se do deníku nezapisuje, faktura je jen uhrazená;
+   detail to u ní uvede.
 
 ### 6. Stornujte chybnou fakturu
 

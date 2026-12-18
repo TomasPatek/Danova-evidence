@@ -246,7 +246,12 @@ table.et tr.total td { font-weight: 700; }
 @media print {
   .topbar, .footer, .crumbs, .page-head .actions, form.filters { display: none; }
   .container { max-width: none; padding: 0; }
-  table.et { font-size: 6.5pt; }
+  /* ET 328 has 23 money columns: it must fit one A4 width, never scroll or get cut off. */
+  .table-wrap { overflow: visible; }
+  table.et { font-size: 5.6pt; width: 100%; }
+  table.et th { min-width: 0; padding: 1px 2px; }
+  table.et td { padding: 1px 2px; }
+  table.et td.text { white-space: normal; min-width: 22mm; }
   @page { size: A4 landscape; margin: 8mm; }
 }
 .nowrap { white-space: nowrap; }
@@ -285,4 +290,5 @@ label.camera input[type=file] { position: absolute; width: 1px; height: 1px; opa
 .inline-details[open] { display: block; margin: .5rem 0 0; }
 .inline-details form { margin-top: .5rem; }
 .journal-row { border-top: 1px solid var(--border); padding-top: .5rem; margin-top: .75rem; }
+.journal-row + form, .journal-row + p + form { margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 1rem; }
 .inline-details[open] form { min-width: 14rem; }

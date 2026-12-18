@@ -389,3 +389,43 @@ def test_linking_document_of_locked_year_keeps_expense(
     with pytest.raises(LockedYearError):
         docs.link(second["id"], first["id"])
     assert len(Journal(storage, firma).for_document(second["id"])) == 1
+
+
+def test_document_in_locked_year_creates_no_contact(docs: ReceivedDocs, storage: Storage) -> None:
+    storage.set_locked(2027, True)
+    with pytest.raises(LockedYearError):
+        docs.confirm(
+            None, confirmation(dodavatel_nazev="Nový dodavatel s.r.o."), today=date(2027, 3, 1)
+        )
+    assert storage.table(KONTAKTY_SCHEMA).all() == []
+
+
+def test_number_of_discarded_document_is_not_reused(docs: ReceivedDocs) -> None:
+    first = docs.upload((FIXTURES / "faktura-radky.pdf").read_bytes(), today=TODAY)
+    docs.discard(first["id"])
+    again = docs.upload((FIXTURES / "faktura-radky.pdf").read_bytes(), today=TODAY)
+    assert again["id"] == "PD2027-002"  # an old link to PD2027-001 must not find it
+
+
+def test_paying_twice_at_once_writes_one_expense(
+    docs: ReceivedDocs, storage: Storage, firma: FirmaConfig
+) -> None:
+    import threading
+
+    doc = docs.confirm(None, confirmation(), today=TODAY)
+    results: list[str] = []
+
+    def pay() -> None:
+        try:
+            docs.pay(doc["id"], TODAY, PaymentMethod.CASH)
+            results.append("ok")
+        except ReceivedError as exc:
+            results.append(str(exc))
+
+    threads = [threading.Thread(target=pay) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert results.count("ok") == 1
+    assert len(Journal(storage, firma).for_document(doc["id"])) == 1

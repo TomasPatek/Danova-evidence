@@ -697,3 +697,44 @@ def test_pdf_payment_details_do_not_overlap_dates(ready: TestClient) -> None:
     iban_end = max(w["x1"] for w in iban)
     dates_start = min(w["x0"] for w in words if w["text"] == "Datum")
     assert iban_end + 10 < dates_start, (iban_end, dates_start)
+
+
+def test_resubmitted_new_invoice_form_issues_nothing_more(ready: TestClient) -> None:
+    cid = new_contact(ready)
+    page = ready.get("/faktury/nova").text
+    form_id = page.split('name="form_id" value="', 1)[1].split('"', 1)[0]
+    first = issue(ready, cid, form_id=form_id)
+    # Back + Submit again (or a double click) sends the same form once more.
+    data = {
+        "csrf_token": token(ready),
+        "form_id": form_id,
+        "kontakt_id": cid,
+        "datum_vystaveni": TODAY.isoformat(),
+        "datum_splatnosti": (TODAY + timedelta(days=14)).isoformat(),
+        "popis": ["Práce na střeše"],
+        "mnozstvi": ["8"],
+        "jednotka": ["hod"],
+        "cena": ["450"],
+    }
+    resp = ready.post("/faktury/nova", data=data)
+    assert resp.headers["location"] == f"/faktury/{first}?opakovane=1"
+    assert "druhá se nevystavila" in ready.get(resp.headers["location"]).text
+    assert first[:-1] + str(int(first[-1]) + 1) not in ready.get("/faktury").text
+    # A fresh form issues a new invoice as usual.
+    assert issue(ready, cid) != first
+
+
+def test_invoice_cannot_be_dated_in_the_future(ready: TestClient) -> None:
+    cid = new_contact(ready)
+    data = {
+        "csrf_token": token(ready),
+        "kontakt_id": cid,
+        "datum_vystaveni": (TODAY + timedelta(days=1)).isoformat(),
+        "datum_splatnosti": (TODAY + timedelta(days=15)).isoformat(),
+        "popis": ["Práce"],
+        "mnozstvi": ["1"],
+        "jednotka": ["hod"],
+        "cena": ["450"],
+    }
+    resp = ready.post("/faktury/nova", data=data)
+    assert resp.status_code == 400 and "v budoucnosti" in resp.text

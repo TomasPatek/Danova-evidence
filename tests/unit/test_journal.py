@@ -321,3 +321,10 @@ def test_opening_balance_of_a_distant_year(journal: Journal) -> None:
     # Carried year by year without recursion (any year in range works).
     report = journal.et_report(2100)
     assert (report.opening_cash, report.opening_bank) == (D("100.00"), D("500.00"))
+
+
+def test_id_of_deleted_row_is_not_reused(journal: Journal) -> None:
+    first = journal.add(entry(date(2027, 1, 5), Account.CASH, "příjem", "10", 9))
+    journal.delete(first["id"])
+    again = journal.add(entry(date(2027, 1, 6), Account.CASH, "příjem", "10", 9))
+    assert again["id"] != first["id"]  # a bank movement may still name the deleted row

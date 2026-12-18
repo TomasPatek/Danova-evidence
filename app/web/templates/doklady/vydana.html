@@ -48,6 +48,17 @@ a platby se k ní budou párovat podle variabilního symbolu.</div>
       <label>Zakázka <span class="muted">(nepovinné)</span>
         <select name="zakazka_id"><option value="">— bez zakázky —</option>{% for j in jobs %}<option value="{{ j.id }}" {{ 'selected' if v.zakazka_id == j.id }}>{{ j.id }} {{ j.nazev }}</option>{% endfor %}</select>
       </label>
+      <fieldset>
+        <legend>Úhrada</legend>
+        <label class="choice"><input type="checkbox" name="uhrazeno" value="1" {{ 'checked' if v.uhrazeno }}> Už je zaplaceno <span class="muted">(např. „Neplaťte, peníze už dorazily“)</span></label>
+        <div class="row">
+          <label>Datum úhrady <input type="date" name="datum_uhrady" value="{{ v.datum_uhrady }}" max="{{ today.isoformat() }}"></label>
+          <label>Způsob úhrady
+            <select name="zpusob_uhrady">{% for m in methods %}<option value="{{ m.value }}" {{ 'selected' if v.zpusob_uhrady == m.value }}>{{ m.value }}</option>{% endfor %}</select>
+          </label>
+        </div>
+        <p class="muted">Zaplacená faktura se převezme jako uhrazená a příjem se zapíše do peněžního deníku.</p>
+      </fieldset>
       <button type="submit" class="primary">Převzít do vydaných faktur</button>
     </form>
     <form method="post" action="/doklady/{{ d.id }}/smazat" class="inline-form">

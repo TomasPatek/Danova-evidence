@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+import threading
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -45,6 +47,10 @@ AUDIT_SCHEMA = TableSchema(
 )
 
 
+# ``cas;soubor;zaznam_id;vytvoření;...``: file names and ids never contain ``;``.
+_CREATED_RE = re.compile(r"^[^;]*;([^;]+);([^;]+);" + re.escape(AuditAction.CREATE.value) + ";")
+
+
 class AuditLog:
     """One row per changed field.
 
@@ -54,6 +60,37 @@ class AuditLog:
 
     def __init__(self, path: Path) -> None:
         self.path = path
+        # Ids ever created per file, read incrementally (the log only grows).
+        self._created: dict[str, set[str]] = {}
+        self._scanned = 0
+        self._scan_lock = threading.Lock()
+
+    def created_ids(self, file: str) -> set[str]:
+        """Every record id ever created in ``file`` (``2026/denik.csv``), deleted ones too.
+
+        New ids are numbered above these, so an id of a deleted record is never handed
+        out again (old links, e.g. a bank movement or a learned template, could otherwise
+        silently point at an unrelated new record).
+        """
+        with self._scan_lock:
+            try:
+                size = self.path.stat().st_size
+            except FileNotFoundError:
+                return set()
+            if size < self._scanned:  # replaced (restore): read again from the start
+                self._created, self._scanned = {}, 0
+            if size > self._scanned:
+                with open(self.path, "rb") as fh:
+                    fh.seek(self._scanned)
+                    chunk = fh.read(size - self._scanned)
+                # Only whole lines; an append in progress is read next time.
+                end = chunk.rfind(b"\n") + 1
+                for line in chunk[:end].decode("utf-8", "replace").splitlines():
+                    m = _CREATED_RE.match(line)
+                    if m:
+                        self._created.setdefault(m.group(1), set()).add(m.group(2))
+                self._scanned += end
+            return set(self._created.get(file, ()))
 
     def record_change(
         self,

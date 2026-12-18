@@ -32,7 +32,7 @@
       <tr class="subtotal"><td colspan="3">Součet {{ months[ns.month - 1] }}</td>{% for c in range(1, 24) %}<td class="num">{% if c != 3 and t[c] %}{{ t[c] | czk("") }}{% endif %}</td>{% endfor %}</tr>
       {% endif %}{% set ns.month = m %}
       <tr>
-        <td>{{ r.entry.datum_uhrady.day }}. {{ r.entry.datum_uhrady.month }}.</td><td>{{ r.entry.cislo_dokladu }}</td><td>{{ r.entry.popis }}</td>
+        <td>{{ r.entry.datum_uhrady.day }}. {{ r.entry.datum_uhrady.month }}.</td><td>{{ r.entry.cislo_dokladu }}</td><td class="text">{{ r.entry.popis }}</td>
         {% for c in range(1, 24) %}<td class="num">{% if c == 3 %}{% if r.entry.ucet == "hotovost" %}{{ r.cash_balance | czk("") }}{% endif %}{% elif r.columns[c] %}{{ r.columns[c] | czk("") }}{% endif %}</td>{% endfor %}
       </tr>
     {% endfor %}

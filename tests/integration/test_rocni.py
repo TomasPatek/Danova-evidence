@@ -141,3 +141,11 @@ def test_locked_year_in_ui(ready: TestClient) -> None:
         },
     )
     assert f"Rok {YEAR} je uzamčený." not in ready.get("/nastaveni").text
+
+
+def test_asset_card_from_document_takes_its_date(client: TestClient) -> None:
+    complete_wizard(client)
+    page = client.get("/majetek/novy?doklad=PD2026-001&nazev=Bruska&cena=95000&datum=2026-03-14")
+    assert 'value="2026-03-14"' in page.text
+    # A broken date in the link falls back to today rather than failing.
+    assert client.get("/majetek/novy?datum=x").status_code == 200

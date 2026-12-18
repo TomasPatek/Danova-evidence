@@ -360,6 +360,10 @@ def _own_page(request: Request, doc: Record, status_code: int = 200, **ctx: Any)
             "castka": f"{own.castka:.2f}".replace(".", ",") if own.castka else "",
             "popis": own.popis,
             "zakazka_id": "",
+            # Read from the PDF ("Zaplaceno", "Forma úhrady: hotově"): paid before issuing.
+            "uhrazeno": "1" if doc["datum_uhrady"] else "",
+            "datum_uhrady": doc["datum_uhrady"].isoformat() if doc["datum_uhrady"] else "",
+            "zpusob_uhrady": doc["zpusob_uhrady"] or PaymentMethod.TRANSFER.value,
         }
     pages = 0
     path = docs.file_path(doc)
@@ -379,6 +383,8 @@ def _own_page(request: Request, doc: Record, status_code: int = 200, **ctx: Any)
         contacts=contacts,
         jobs=_jobs(request),
         pages=pages,
+        methods=PaymentMethod,
+        today=date.today(),
         **ctx,
     )
 
@@ -411,10 +417,25 @@ async def doc_take_over(request: Request, doc_id: str) -> Response:
             "castka",
             "popis",
             "zakazka_id",
+            "uhrazeno",
+            "datum_uhrady",
+            "zpusob_uhrady",
         )
     }
     errors: list[str] = []
     issued = parse_date(v["datum_vystaveni"], "datum vystavení", errors)
+    paid = None
+    if v["uhrazeno"]:
+        when = parse_date(v["datum_uhrady"], "datum úhrady", errors)
+        if when is not None and when > date.today():
+            errors.append("Datum úhrady nesmí být v budoucnosti.")
+        method = (
+            PaymentMethod(v["zpusob_uhrady"])
+            if v["zpusob_uhrady"] in {m.value for m in PaymentMethod}
+            else PaymentMethod.TRANSFER
+        )
+        if when is not None:
+            paid = (when, method)
     due = parse_date(v["datum_splatnosti"], "datum splatnosti", errors)
     try:
         amount = parse_user_amount(v["castka"])
@@ -440,7 +461,7 @@ async def doc_take_over(request: Request, doc_id: str) -> Response:
         )
         docs = _docs(request)
         try:
-            invoice = docs.take_over(doc_id, v["cislo"], customer, draft, vs=v["vs"])
+            invoice = docs.take_over(doc_id, v["cislo"], customer, draft, vs=v["vs"], paid=paid)
         except ReceivedError as exc:
             errors = str(exc).splitlines()
         else:

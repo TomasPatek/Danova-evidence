@@ -11,7 +11,7 @@
 {% if request.query_params.get("ulozeno") %}<div class="alert alert-info" role="status">Uloženo.</div>{% endif %}
 {% if d.stav == "ke kontrole" and uncertain %}<div class="alert alert-warning" role="status">Zvýrazněná pole aplikace přečetla nejistě nebo je nenašla. Zkontrolujte je.</div>{% endif %}
 {% for h in hints %}<div class="alert alert-warning" role="status">{{ h }}</div>{% endfor %}
-{% if d.kategorie == 20 and d.id and d.stav != "ke kontrole" %}<div class="alert alert-info" role="status">Nákup majetku: <a href="/majetek/novy?doklad={{ d.id }}&amp;nazev={{ d.popis | urlencode }}&amp;cena={{ d.castka | amount_input }}">založte kartu majetku</a>, ať se odpisuje.</div>{% endif %}
+{% if d.kategorie == 20 and d.id and d.stav != "ke kontrole" %}<div class="alert alert-info" role="status">Nákup majetku: <a href="/majetek/novy?doklad={{ d.id }}&amp;nazev={{ d.popis | urlencode }}&amp;cena={{ d.castka | amount_input }}{% if d.datum_vystaveni %}&amp;datum={{ d.datum_vystaveni.isoformat() }}{% endif %}">založte kartu majetku</a>, ať se odpisuje.</div>{% endif %}
 {% if d.navazuje_na %}<div class="alert alert-info" role="status">Doklad patří ke stejné platbě jako <a href="/doklady/{{ d.navazuje_na }}">{{ d.navazuje_na }}</a> (stejný účet dodavatele a variabilní symbol, např. konečná faktura k zaplacené záloze). Výdaj je v deníku jen jednou, u dokladu {{ d.navazuje_na }}; tento doklad ho jen dokládá.
   <form method="post" action="/doklady/{{ d.id }}/samostatne" class="inline-form">
     <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">

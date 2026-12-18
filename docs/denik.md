@@ -31,7 +31,7 @@ tiskopis Baloušek ET 328 (sloupce 1–23), takže součty můžete porovnat s p
    `data/RRRR/pokladna/` a otevřete ji odkazem *📎 Doklad*. Přijaté doklady mají vlastní
    soubor, k nim se fotka nepřikládá.
 5. **Tabulka ET 328** ukazuje rok ve všech 23 sloupcích s měsíčními součty a řádkem
-   *převedeno*. Vytisknete ji z prohlížeče na šířku.
+   *převedeno*. Vytisknete ji z prohlížeče na šířku; všech 23 sloupců se vejde na A4.
 
 Číslo dokladu ve sloupci *b*:
 

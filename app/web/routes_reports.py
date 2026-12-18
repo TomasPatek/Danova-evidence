@@ -106,10 +106,14 @@ async def _form(request: Request) -> dict[str, str]:
 
 
 @router.get("/majetek/novy")
-def asset_new(request: Request, doklad: str = "", nazev: str = "", cena: str = "") -> Response:
+def asset_new(
+    request: Request, doklad: str = "", nazev: str = "", cena: str = "", datum: str = ""
+) -> Response:
+    # From a purchase document: its date, not today (the card may be made months later).
+    when = parse_date(datum, "datum pořízení", []) if datum else None
     v = {
         "nazev": nazev,
-        "datum_porizeni": date.today().isoformat(),
+        "datum_porizeni": (when or date.today()).isoformat(),
         "vstupni_cena": cena,
         "odpisova_skupina": "2",
         "zpusob_odpisu": "rovnoměrný",

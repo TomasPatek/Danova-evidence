@@ -500,6 +500,21 @@ class InvoiceService:
         cash book gets what really arrived). ``attachment`` is a photo or scan of the
         document (e.g. the cash receipt) attached to the cash book entry.
         """
+        # One payment at a time: two at once (double click, bank match while the mail
+        # poller matches) would both see the same remaining amount.
+        with file_lock(self._table_for(cislo).path.with_name("platby")):
+            return self._mark_paid(cislo, when, today, method, kod_transakce, amount, attachment)
+
+    def _mark_paid(
+        self,
+        cislo: str,
+        when: date,
+        today: date | None,
+        method: PaymentMethod,
+        kod_transakce: str,
+        amount: Decimal | None,
+        attachment: bytes | None,
+    ) -> Record:
         invoice = self._require(cislo)
         if invoice["stav"] not in OPEN_STATES:
             raise InvoiceError("Uhradit lze jen vystavenou nebo odeslanou fakturu.")

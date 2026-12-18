@@ -13,7 +13,7 @@ from app.contacts import KONTAKTY_SCHEMA
 from app.ingest.own_invoice import Customer
 from app.invoices.service import DraftLine, InvoiceDraft, InvoiceError, InvoiceService
 from app.received import ReceivedDocs, ReceivedError
-from app.storage import Storage
+from app.storage import LockedYearError, Storage
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "doklady" / "vydana-airbank.pdf"
 D = Decimal
@@ -127,3 +127,13 @@ def test_only_own_invoices_can_be_taken_over(docs: ReceivedDocs) -> None:
     )
     with pytest.raises(ReceivedError, match="nejde převzít"):
         docs.take_over(other["id"], "20260042", Customer(nazev="X"), draft())
+
+
+def test_take_over_into_locked_year_creates_nothing(docs: ReceivedDocs) -> None:
+    rec = docs.upload(FIXTURE.read_bytes(), today=date(2026, 11, 8))
+    docs.storage.set_locked(2026, True)
+    with pytest.raises(LockedYearError):
+        docs.take_over(rec["id"], "20260042", Customer(nazev="Petr Zákazník"), draft())
+    assert InvoiceService(docs.storage, docs.firma).view("20260042") is None
+    assert docs.storage.table(KONTAKTY_SCHEMA).all() == []
+    assert not list(docs.storage.data_dir.glob("2026/faktury/*.pdf"))

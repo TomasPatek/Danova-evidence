@@ -12,6 +12,7 @@
   {% include "_errors.html" %}
   <form method="post" action="{{ '/faktury/' ~ edit_cislo ~ '/upravit' if edit_cislo else '/faktury/nova' }}">
     <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+    {% if form_id %}<input type="hidden" name="form_id" value="{{ form_id }}">{% endif %}
     <div class="row">
       <label class="grow">Odběratel
         <select name="kontakt_id" required>

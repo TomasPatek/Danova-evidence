@@ -20,7 +20,7 @@ do PDF nebo Markdownu a uzamčení uzavřeného roku proti změnám.
 
 1. Nákup majetku nad 80 000 Kč zapište jako přijatý doklad v kategorii *20 – nákup DHM*.
    Neovlivní výdaje najednou. V detailu dokladu klikněte na *založte kartu majetku*.
-2. Na kartě vyplňte název, datum uvedení do užívání, vstupní cenu, odpisovou skupinu a způsob
+2. Na kartě vyplňte název, datum uvedení do užívání (předvyplní se datum dokladu), vstupní cenu, odpisovou skupinu a způsob
    (rovnoměrný podle § 31, zrychlený podle § 32). Aplikace ukáže odpisový plán po letech.
 3. Odpisování v některém roce přerušíte tlačítkem *Přerušit* u daného roku (plán se posune).
 4. Prodaný nebo vyřazený majetek označte datem a způsobem vyřazení. V roce vyřazení se uplatní

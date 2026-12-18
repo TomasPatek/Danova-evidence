@@ -15,7 +15,7 @@ from app.contacts import KONTAKTY_SCHEMA
 from app.invoices.schemas import InvoiceState
 from app.invoices.service import InvoiceService
 from app.jobs import ZAKAZKY_SCHEMA, JobState, new_job_id
-from app.journal import Journal
+from app.journal import TRANSIT_EXPENSE, TRANSIT_INCOME, Journal
 from app.money import format_display_amount, sum_money
 from app.received import ReceivedDocs
 from app.storage import CsvTable, Record
@@ -85,16 +85,33 @@ def paid_amounts(journal: Journal, docs: list[Record]) -> dict[str, Decimal]:
     return out
 
 
+def direct_costs(journal: Journal, job_id: str) -> list[Record]:
+    """Expenses written straight into the cash book for the job (no received document)."""
+    out: list[Record] = []
+    for year in journal.years():
+        out.extend(
+            r
+            for r in journal.entries(year)
+            if r["zakazka_id"] == job_id
+            and not r["doklad_id"]
+            and r["smer"] == Direction.EXPENSE
+            and r["kategorie"] not in (TRANSIT_INCOME, TRANSIT_EXPENSE)
+        )
+    return out
+
+
 def job_totals(
     invoices: list[Record],
     docs: list[Record] | None = None,
     paid_docs: Mapping[str, Decimal] | None = None,
+    entries: list[Record] | None = None,
 ) -> dict[str, Any]:
     active = [i for i in invoices if i["stav"] != InvoiceState.CANCELLED]
     paid = [i for i in active if i["stav"] == InvoiceState.PAID]
     invoiced = sum_money(i["castka"] for i in active)
     paid_docs = paid_docs or {}
     costs = sum_money(paid_docs.get(d["id"], d["castka"]) for d in own_costs(docs or []))
+    costs += sum_money(r["castka"] for r in entries or [])
     return {
         "fakturovano": invoiced,
         "uhrazeno": sum_money(i["castka"] for i in paid),
@@ -221,7 +238,9 @@ def _detail(request: Request, job: Record, status_code: int = 200, **ctx: Any) -
     docs.sort(key=lambda d: d["datum_vystaveni"] or job["datum_zalozeni"])
     contact = request.app.state.storage.table(KONTAKTY_SCHEMA).get(job["kontakt_id"])
     firma = FirmaConfig.load(request.app.state.settings.firma_path)
-    paid_docs = paid_amounts(Journal(request.app.state.storage, firma), docs)
+    journal = Journal(request.app.state.storage, firma)
+    paid_docs = paid_amounts(journal, docs)
+    entries = direct_costs(journal, job["id"])
     return render(
         request,
         "zakazky/detail.html",
@@ -233,7 +252,8 @@ def _detail(request: Request, job: Record, status_code: int = 200, **ctx: Any) -
         invoices=invoices,
         docs=docs,
         paid_docs=paid_docs,
-        totals=job_totals(invoices, docs, paid_docs),
+        entries=entries,
+        totals=job_totals(invoices, docs, paid_docs, entries),
         warnings=job_warnings(job, invoices, docs),
         **ctx,
     )

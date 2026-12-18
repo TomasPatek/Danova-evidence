@@ -83,7 +83,9 @@ def _overview(request: Request, firma: FirmaConfig) -> dict[str, Any]:
         "running_jobs": len(running),
         "warn_jobs": warn_jobs,
         "queue_count": sum(1 for d in docs if d["stav"] == DocState.REVIEW),
-        "unpaid_docs": [d for d in docs if d["stav"] == DocState.CONFIRMED],
+        "unpaid_docs": [
+            d for d in docs if d["stav"] == DocState.CONFIRMED and not d["navazuje_na"]
+        ],
         "journal_report": report,
         "bank_open": len(BankBook(request.app.state.storage, firma).open_movements()),
         "balance": Balances(request.app.state.storage, firma).latest(),

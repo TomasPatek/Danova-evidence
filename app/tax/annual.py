@@ -45,16 +45,18 @@ class AnnualReport:
     payables: list[Record] = field(default_factory=list)
     jobs: list[dict[str, object]] = field(default_factory=list)
     assets: list[tuple[Record, Decimal]] = field(default_factory=list)
+    disposals: list[tuple[Record, Decimal]] = field(default_factory=list)
+    remaining_value: Decimal = ZERO
     checks_ok: bool = True
     journal_ready: bool = True
 
     @property
     def tax_base(self) -> Decimal:
-        return self.income - self.expenses - self.depreciation
+        return self.income - self.expenses_with_depreciation
 
     @property
     def expenses_with_depreciation(self) -> Decimal:
-        return self.expenses + self.depreciation
+        return self.expenses + self.depreciation + self.remaining_value
 
     @property
     def vz_social(self) -> Decimal:
@@ -90,24 +92,33 @@ def annual_report(storage: Storage, firma: FirmaConfig, year: int) -> AnnualRepo
     assets = AssetBook(storage)
     report.assets = assets.depreciation(year)
     report.depreciation = sum_money(amount for _, amount in report.assets)
+    report.disposals = assets.disposals(year)
+    report.remaining_value = sum_money(amount for _, amount in report.disposals)
 
-    invoices = InvoiceService(storage, firma).all_invoices()
-    report.receivables = sorted(
-        (
-            i
-            for i in invoices
-            if i["datum_vystaveni"] <= end
-            and i["stav"] != InvoiceState.CANCELLED
-            and _unpaid_at(i, end)
-        ),
-        key=lambda i: i["cislo"],
-    )
+    service = InvoiceService(storage, firma)
+    receivables = []
+    for i in service.all_invoices():
+        if i["datum_vystaveni"] > end or i["stav"] == InvoiceState.CANCELLED:
+            continue
+        if not _unpaid_at(i, end):
+            continue
+        paid = sum_money(
+            r["castka"]
+            for r in journal.for_document(i["cislo"])
+            if r["smer"] == "příjem" and r["datum_uhrady"] <= end
+        )
+        rest = i["castka"] - paid
+        if rest > ZERO:
+            # What was still owed on 31 December (partial payments deducted).
+            receivables.append({**i, "zbyva": rest})
+    report.receivables = sorted(receivables, key=lambda i: i["cislo"])
     docs = ReceivedDocs(storage, firma).all()
     report.payables = sorted(
         (
             d
             for d in docs
             if d["stav"] != DocState.REVIEW
+            and not d["navazuje_na"]  # paid through the first document of the payment
             and d["datum_vystaveni"]
             and d["datum_vystaveni"] <= end
             and _unpaid_at(d, end)
@@ -155,6 +166,7 @@ def to_markdown(r: AnnualReport, firma: FirmaConfig) -> str:
         f"| Příjmy z podnikání (sloupce 9 + 10) | {_kc(r.income)} |",
         f"| Výdaje (sloupce 15–19) | {_kc(r.expenses)} |",
         f"| Daňové odpisy majetku | {_kc(r.depreciation)} |",
+        f"| Zůstatková cena prodaného a zlikvidovaného majetku | {_kc(r.remaining_value)} |",
         f"| Výdaje celkem včetně odpisů | {_kc(r.expenses_with_depreciation)} |",
         f"| Dílčí základ daně (§ 7) | {_kc(r.tax_base)} |",
         "",
@@ -187,7 +199,7 @@ def to_markdown(r: AnnualReport, firma: FirmaConfig) -> str:
         for i in r.receivables:
             lines.append(
                 f"| {i['cislo']} | {i['datum_vystaveni']:%d. %m. %Y} | "
-                f"{i['datum_splatnosti']:%d. %m. %Y} | {_kc(i['castka'])} |"
+                f"{i['datum_splatnosti']:%d. %m. %Y} | {_kc(i['zbyva'])} |"
             )
     else:
         lines.append("Žádné.")
@@ -210,6 +222,14 @@ def to_markdown(r: AnnualReport, firma: FirmaConfig) -> str:
             )
     else:
         lines.append("Žádný odpisovaný majetek.")
+    if r.disposals:
+        lines += ["", "| Vyřazený majetek | Datum | Způsob | Zůstatková cena ve výdajích |"]
+        lines += ["| --- | --- | --- | ---: |"]
+        for a, amount in r.disposals:
+            lines.append(
+                f"| {a['nazev']} | {a['datum_vyrazeni']:%d. %m. %Y} | "
+                f"{a['zpusob_vyrazeni'] or 'jiný'} | {_kc(amount)} |"
+            )
     lines += ["", "## Zakázky (podle úhrad v roce)", ""]
     if r.jobs:
         lines += ["| Zakázka | Příjmy | Náklady | Rozdíl |", "| --- | ---: | ---: | ---: |"]

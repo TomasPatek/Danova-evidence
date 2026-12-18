@@ -154,3 +154,10 @@ def test_spayd_svg_is_plain_svg() -> None:
     svg = qr_svg(build_spayd(IBAN, Decimal("1"), vs="1", message=""))
     assert svg.startswith("<svg") or svg.startswith("<?xml")
     assert "<script" not in svg
+
+
+def test_spayd_message_limit_counts_escaped_asterisks() -> None:
+    s = build_spayd(IBAN, Decimal("1"), vs="1", message="*" * 30)
+    msg = next(p for p in s.split("*") if p.startswith("MSG:"))[4:]
+    # 20 escapes fit into 60 characters; no half escape at the end.
+    assert msg == "%2A" * 20

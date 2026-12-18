@@ -220,6 +220,7 @@ Karty hmotného majetku nad 80 000 Kč. Odpisy se počítají podle odpisové sk
 | `odpisova_skupina` | celé číslo | Odpisová skupina 1–6 (§ 30 ZDP). |
 | `zpusob_odpisu` | text | `rovnoměrný` (§ 31) nebo `zrychlený` (§ 32). |
 | `datum_vyrazeni` | datum (`RRRR-MM-DD`) | Datum vyřazení (prodej, likvidace); jinak prázdné. |
+| `zpusob_vyrazeni` | text | `prodej` nebo `likvidace`: zůstatková cena je v roce vyřazení výdajem (§ 24 odst. 2 písm. b) ZDP); `jiný` (dar, škoda, osobní spotřeba): zůstatková cena se automaticky neuplatní. Prázdné u nevyřazeného majetku (u staršího záznamu s datem vyřazení se bere jako `jiný`). |
 | `doklad_id` | text | Přijatý doklad o pořízení, např. `PD2027-005`. |
 | `preruseno` | text | Roky, ve kterých se neodpisuje, oddělené čárkou. |
 | `poznamka` | text | Volná poznámka. |

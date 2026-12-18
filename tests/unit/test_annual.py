@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from app.assets import AssetBook, AssetDraft
+from app.assets import AssetBook, AssetDraft, AssetError
 from app.config import FirmaConfig
 from app.contacts import KONTAKTY_SCHEMA
 from app.invoices.service import DraftLine, InvoiceDraft, InvoiceService
@@ -172,3 +172,82 @@ def test_loss_has_no_negative_assessment_base(storage: Storage, firma: FirmaConf
     r = annual_report(storage, firma, 2027)
     assert r.tax_base == D("-1000.00")
     assert r.vz_social == 0 and r.vz_health == 0
+
+
+def test_sold_asset_remaining_value_is_expense(storage: Storage, firma: FirmaConfig) -> None:
+    book = AssetBook(storage)
+    a = book.add(AssetDraft("Bagr", date(2026, 3, 1), D("100000"), 1, "rovnoměrný"))
+    book.dispose(a["id"], date(2027, 5, 1), "prodej")
+    r = annual_report(storage, firma, 2027)
+    # 2026: 20 000; 2027: half of 40 000 = 20 000; remaining 60 000 is an expense.
+    assert r.depreciation == D("20000.00")
+    assert r.remaining_value == D("60000.00")
+    assert r.tax_base == -D("80000.00")
+    assert "Zůstatková cena" in to_markdown(r, firma)
+
+
+def test_gifted_asset_remaining_value_is_not_expense(storage: Storage, firma: FirmaConfig) -> None:
+    book = AssetBook(storage)
+    a = book.add(AssetDraft("Bagr", date(2026, 3, 1), D("100000"), 1, "rovnoměrný"))
+    book.dispose(a["id"], date(2027, 5, 1), "jiný")
+    assert annual_report(storage, firma, 2027).remaining_value == D("0.00")
+
+
+def test_locked_year_depreciation_cannot_change(storage: Storage, firma: FirmaConfig) -> None:
+    book = AssetBook(storage)
+    a = book.add(AssetDraft("Bagr", date(2026, 3, 1), D("100000"), 1, "rovnoměrný"))
+    storage.set_locked(2026, True)
+    with pytest.raises(AssetError, match="uzamčeného roku 2026"):
+        book.toggle_interruption(a["id"], 2026)
+    with pytest.raises(AssetError, match="2026"):
+        book.update(a["id"], AssetDraft("Bagr", date(2026, 3, 1), D("120000"), 1, "rovnoměrný"))
+    with pytest.raises(AssetError, match="2026"):
+        book.add(AssetDraft("Valník", date(2026, 6, 1), D("90000"), 1, "rovnoměrný"))
+    # Later years are still open.
+    book.toggle_interruption(a["id"], 2027)
+    book.dispose(a["id"], date(2028, 2, 1), "likvidace")
+    book.update(a["id"], AssetDraft("Bagr CAT", date(2026, 3, 1), D("100000"), 1, "rovnoměrný"))
+
+
+def test_year_end_receivables_and_payables(storage: Storage, firma: FirmaConfig) -> None:
+    svc = InvoiceService(storage, firma)
+    inv = svc.issue(
+        InvoiceDraft(
+            "K0001",
+            date(2027, 11, 1),
+            date(2027, 11, 15),
+            [DraftLine("Práce", D("1"), "ks", D("5000"))],
+        )
+    )
+    svc.mark_paid(inv["cislo"], date(2027, 11, 20), today=date(2027, 12, 31), amount=D("2000"))
+    svc.mark_paid(inv["cislo"], date(2028, 1, 5), today=date(2028, 1, 5), amount=D("1000"))
+    docs = ReceivedDocs(storage, firma)
+    base = dict(
+        typ="faktura",
+        dodavatel_ico="",
+        dodavatel_nazev="Díly s.r.o.",
+        datum_splatnosti=None,
+        castka=D("700"),
+        vs="555",
+        ucet="3000000004/0800",
+        popis="Záloha",
+        kategorie=15,
+        zakazka_id="",
+        zpusob_uhrady="převod",
+        datum_uhrady=None,
+    )
+    first = docs.confirm(
+        None,
+        Confirmation(cislo_dodavatele="Z1", datum_vystaveni=date(2027, 12, 1), **base),  # type: ignore[arg-type]
+        today=date(2027, 12, 31),
+    )
+    second = docs.confirm(
+        None,
+        Confirmation(cislo_dodavatele="F1", datum_vystaveni=date(2027, 12, 5), **base),  # type: ignore[arg-type]
+        today=date(2027, 12, 31),
+    )
+    docs.link(second["id"], first["id"])
+    r = annual_report(storage, firma, 2027)
+    (rec,) = r.receivables
+    assert rec["zbyva"] == D("3000.00")  # payment from January does not count
+    assert [d["id"] for d in r.payables] == [first["id"]]

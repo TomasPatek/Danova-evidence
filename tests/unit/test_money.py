@@ -9,6 +9,7 @@ from app.money import (
     parse_csv_amount,
     parse_csv_decimal,
     parse_user_amount,
+    parse_user_decimal,
     round_money,
     sum_money,
 )
@@ -126,3 +127,11 @@ def test_format_csv_decimal_strips_trailing_zeros() -> None:
     assert format_csv_decimal(Decimal("1.500")) == "1,5"
     assert format_csv_decimal(Decimal("10")) == "10"
     assert format_csv_decimal(Decimal("1E+1")) == "10"
+
+
+def test_huge_user_numbers_are_refused() -> None:
+    with pytest.raises(ValueError, match="velká"):
+        parse_user_amount("10000000000000")
+    with pytest.raises(ValueError, match="číslic"):
+        parse_user_decimal("100000000000000000000")
+    assert parse_user_amount("999 999 999 999,99") == Decimal("999999999999.99")

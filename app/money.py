@@ -18,6 +18,8 @@ _CSV_AMOUNT_RE = re.compile(r"^-?\d+(,\d{1,2})?$")
 _CSV_DECIMAL_RE = re.compile(r"^-?\d+(,\d+)?$")
 _USER_AMOUNT_RE = re.compile(r"^-?\d+([.,]\d+)?$")
 _NBSP = "\u00a0"  # no-break space between thousands and before the currency
+# Typed numbers are limited so that products and sums stay exact in the decimal context.
+MAX_USER_VALUE = Decimal("1000000000000")  # 10^12
 
 
 def _require_decimal(value: object) -> Decimal:
@@ -80,9 +82,12 @@ def parse_user_amount(text: str) -> Decimal:
     if not _USER_AMOUNT_RE.match(cleaned):
         raise ValueError(f"neplatná částka: {text!r}")
     try:
-        return round_money(Decimal(cleaned.replace(",", ".")))
+        value = round_money(Decimal(cleaned.replace(",", ".")))
     except InvalidOperation as exc:  # pragma: no cover - regex guards this
         raise ValueError(f"neplatná částka: {text!r}") from exc
+    if abs(value) >= MAX_USER_VALUE:
+        raise ValueError(f"částka je příliš velká: {text!r}")
+    return value
 
 
 def parse_user_decimal(text: str) -> Decimal:
@@ -90,6 +95,9 @@ def parse_user_decimal(text: str) -> Decimal:
     cleaned = text.strip().replace(" ", "").replace(_NBSP, "")
     if not _USER_AMOUNT_RE.match(cleaned):
         raise ValueError(f"neplatné číslo: {text!r}")
+    integer, _, fraction = cleaned.lstrip("-").replace(",", ".").partition(".")
+    if len(integer.lstrip("0")) > 12 or len(fraction) > 6:
+        raise ValueError(f"číslo má příliš mnoho číslic: {text!r}")
     return Decimal(cleaned.replace(",", "."))
 
 

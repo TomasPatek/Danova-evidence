@@ -13,7 +13,14 @@ from starlette.responses import RedirectResponse, Response
 from weasyprint import HTML
 from weasyprint.urls import URLFetcher
 
-from app.assets import AssetBook, AssetDraft, AssetError, asset_schedule
+from app.assets import (
+    AssetBook,
+    AssetDraft,
+    AssetError,
+    Disposal,
+    asset_schedule,
+    disposal_expense,
+)
 from app.config import FirmaConfig
 from app.money import format_display_amount, parse_user_amount
 from app.tax.annual import annual_report, to_markdown
@@ -143,6 +150,10 @@ def _detail(request: Request, asset_id: str, status_code: int = 200, **ctx: Any)
         a=a,
         v=v,
         schedule=sched,
+        disposals=list(Disposal),
+        remaining=disposal_expense(a, a["datum_vyrazeni"].year)
+        if a["datum_vyrazeni"] and sched
+        else 0,
         groups=GROUPS,
         methods=Method,
         **ctx,
@@ -175,7 +186,7 @@ async def asset_dispose(request: Request, asset_id: str) -> Response:
     when = parse_date(form.get("datum_vyrazeni", ""), "datum vyřazení", errors, required=False)
     if not errors:
         try:
-            _assets(request).dispose(asset_id, when)
+            _assets(request).dispose(asset_id, when, form.get("zpusob_vyrazeni", ""))
         except AssetError as exc:
             errors.append(str(exc))
     if errors:
@@ -185,7 +196,10 @@ async def asset_dispose(request: Request, asset_id: str) -> Response:
 
 @router.post("/majetek/{asset_id}/prerusit/{year}")
 def asset_interrupt(request: Request, asset_id: str, year: int) -> Response:
-    _assets(request).toggle_interruption(asset_id, year)
+    try:
+        _assets(request).toggle_interruption(asset_id, year)
+    except AssetError as exc:
+        return _detail(request, asset_id, status_code=400, errors=[str(exc)])
     return RedirectResponse(f"/majetek/{asset_id}", status_code=303)
 
 

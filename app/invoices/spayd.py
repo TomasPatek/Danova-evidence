@@ -29,8 +29,13 @@ def _clean(text: str, limit: int) -> str:
     ascii_text = (
         unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").upper()
     )
-    ascii_text = " ".join(ascii_text.split())[:limit]
-    return ascii_text.replace("*", "%2A")
+    out = ""
+    for ch in " ".join(ascii_text.split()):
+        piece = "%2A" if ch == "*" else ch
+        if len(out) + len(piece) > limit:
+            break  # the limit counts the escaped text; never cut an escape in half
+        out += piece
+    return out
 
 
 def build_spayd(

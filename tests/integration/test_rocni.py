@@ -47,11 +47,21 @@ def test_asset_lifecycle(ready: TestClient) -> None:
     assert "33\xa0000,00" in page and "66\xa0750,00" in page  # 11 %, then 22,25 %
     ready.post(f"/majetek/{aid}/prerusit/{YEAR + 1}", data={"csrf_token": token(ready)})
     assert "Obnovit odpisování" in ready.get(f"/majetek/{aid}").text
-    ready.post(
+    resp = ready.post(
         f"/majetek/{aid}/vyradit",
         data={"csrf_token": token(ready), "datum_vyrazeni": f"{YEAR + 3}-06-30"},
     )
-    assert "vyřazení (½)" in ready.get(f"/majetek/{aid}").text
+    assert resp.status_code == 400 and "Vyberte, jak byl majetek vyřazen" in resp.text
+    ready.post(
+        f"/majetek/{aid}/vyradit",
+        data={
+            "csrf_token": token(ready),
+            "datum_vyrazeni": f"{YEAR + 3}-06-30",
+            "zpusob_vyrazeni": "prodej",
+        },
+    )
+    page = ready.get(f"/majetek/{aid}").text
+    assert "vyřazení (½)" in page and "zbylá zůstatková cena" in page
     assert "Dodávka" in ready.get("/majetek").text
 
 

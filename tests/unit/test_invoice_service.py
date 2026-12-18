@@ -14,6 +14,7 @@ from app.contacts import KONTAKTY_SCHEMA
 from app.invoices.schemas import FAKTURY_SCHEMA, POLOZKY_SCHEMA
 from app.invoices.service import DraftLine, InvoiceDraft, InvoiceError, InvoiceService
 from app.jobs import ZAKAZKY_SCHEMA
+from app.journal import Journal
 from app.storage import Storage
 from app.storage.csvformat import parse_csv
 
@@ -484,3 +485,87 @@ def test_partial_payments_and_overpayment(storage: Storage, firma: FirmaConfig) 
     over = svc.mark_paid(inv["cislo"], date(2026, 2, 26), today=date(2026, 3, 1), amount=D("4200"))
     assert over["stav"] == "uhrazena"
     assert svc.remaining(over) == D("-100.00")
+
+
+# -- payments, cancelling and jobs (audit 2026-12) -------------------------------------
+
+
+@pytest.fixture
+def booked(storage: Storage, firma: FirmaConfig) -> InvoiceService:
+    firma.evidence.zacatek = "2026-01-01"
+    return InvoiceService(storage, firma)
+
+
+def test_partly_paid_invoice_cannot_be_cancelled(booked: InvoiceService) -> None:
+    cislo = booked.issue(draft())["cislo"]
+    booked.mark_paid(cislo, date(2026, 2, 12), today=date(2026, 3, 1), amount=D("1000"))
+    with pytest.raises(InvoiceError, match="zaplaceno 1000"):
+        booked.cancel(cislo, "chyba")
+    assert booked.get(cislo)["stav"] == "vystavena"  # type: ignore[index]
+
+
+def test_cancelled_invoice_cannot_be_unpaid(booked: InvoiceService) -> None:
+    cislo = booked.issue(draft())["cislo"]
+    booked.cancel(cislo, "chyba")
+    with pytest.raises(InvoiceError, match="stornovaná"):
+        booked.mark_unpaid(cislo)
+
+
+def test_cancel_rerenders_pdf(booked: InvoiceService) -> None:
+    states: list[str] = []
+    render = lambda view: (states.append(view.invoice["stav"]), b"%PDF-1.4")[1]  # noqa: E731
+    cislo = booked.issue(draft(), render_pdf=render)["cislo"]
+    booked.cancel(cislo, "chyba", render_pdf=render)
+    assert states == ["vystavena", "stornovana"]
+
+
+def test_qr_is_for_remaining_amount_and_gone_when_paid(booked: InvoiceService) -> None:
+    cislo = booked.issue(draft())["cislo"]
+    booked.mark_paid(cislo, date(2026, 2, 12), today=date(2026, 3, 1), amount=D("1000"))
+    qr = booked.payment_qr(booked.get(cislo))  # type: ignore[arg-type]
+    assert qr is not None and "AM:3100.00" in qr
+    booked.mark_paid(cislo, date(2026, 2, 13), today=date(2026, 3, 1))
+    assert booked.payment_qr(booked.get(cislo)) is None  # type: ignore[arg-type]
+
+
+def test_total_cannot_drop_below_paid_amount(booked: InvoiceService) -> None:
+    cislo = booked.issue(draft())["cislo"]
+    booked.mark_paid(cislo, date(2026, 2, 12), today=date(2026, 3, 1), amount=D("1000"))
+    with pytest.raises(InvoiceError, match="nesmí být nižší"):
+        booked.update(cislo, draft(lines=[DraftLine("Práce", D("1"), "ks", D("500"))]))
+
+
+def test_total_lowered_to_paid_amount_marks_invoice_paid(booked: InvoiceService) -> None:
+    cislo = booked.issue(draft())["cislo"]
+    booked.mark_paid(cislo, date(2026, 2, 12), today=date(2026, 3, 1), amount=D("1000"))
+    inv = booked.update(cislo, draft(lines=[DraftLine("Práce", D("1"), "ks", D("1000"))]))
+    assert inv["stav"] == "uhrazena" and inv["datum_uhrady"] == date(2026, 2, 12)
+
+
+def test_assigning_job_moves_payments_in_cash_book(
+    booked: InvoiceService, storage: Storage
+) -> None:
+    storage.table(ZAKAZKY_SCHEMA).insert(job("Z2026-002"))
+    cislo = booked.issue(draft(zakazka="Z2026-001"))["cislo"]
+    booked.mark_paid(cislo, date(2026, 2, 12), today=date(2026, 3, 1))
+    booked.assign_job(cislo, "Z2026-002")
+    rows = Journal(storage, booked.firma).for_document(cislo)
+    assert [r["zakazka_id"] for r in rows] == ["Z2026-002"]
+
+
+def test_editing_job_of_partly_paid_invoice_moves_payments(
+    booked: InvoiceService, storage: Storage
+) -> None:
+    storage.table(ZAKAZKY_SCHEMA).insert(job("Z2026-002"))
+    cislo = booked.issue(draft(zakazka="Z2026-001"))["cislo"]
+    booked.mark_paid(cislo, date(2026, 2, 12), today=date(2026, 3, 1), amount=D("1000"))
+    booked.update(cislo, draft(zakazka="Z2026-002"))
+    rows = Journal(storage, booked.firma).for_document(cislo)
+    assert [r["zakazka_id"] for r in rows] == ["Z2026-002"]
+
+
+def test_changed_number_format_is_a_user_error(storage: Storage, firma: FirmaConfig) -> None:
+    InvoiceService(storage, firma).issue(draft())
+    firma.fakturace.format_cisla = "RRRRNNN"
+    with pytest.raises(InvoiceError, match="číselné"):
+        InvoiceService(storage, firma).issue(draft())

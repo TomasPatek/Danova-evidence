@@ -448,7 +448,9 @@ async def invoice_assign_job(request: Request, cislo: str) -> Response:
 async def invoice_cancel(request: Request, cislo: str) -> Response:
     form = await request.form()
     try:
-        _service(request).cancel(cislo, str(form.get("duvod", "")))
+        _service(request).cancel(
+            cislo, str(form.get("duvod", "")), render_pdf=_pdf_renderer(request)
+        )
     except InvoiceError as exc:
         return _detail(request, cislo, status_code=400, errors=[str(exc)])
     log.info("Invoice cancelled")

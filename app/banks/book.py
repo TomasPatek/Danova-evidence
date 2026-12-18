@@ -448,21 +448,27 @@ class BankBook:
         if m["stav"] == MatchState.OPEN:
             return m
         target = m["parovani"]
-        if m["stav"] == MatchState.MATCHED:
-            if target and self.invoices.get(target) is not None:
-                self.invoices.mark_unpaid(target)
-            elif target and self.docs.get(target) is not None:
-                if m["poznamka"] == CODE_KNOWN_NOTE:
-                    pass  # the code was typed in when paying: the document stays as it was
-                elif m["poznamka"] == ATTACHED_NOTE:
-                    # Only the code was attached: give the row its document number back.
-                    for entry_id in filter(None, m["denik_id"].split(",")):
-                        self.journal.set_number(entry_id, target)
+        try:
+            if m["stav"] == MatchState.MATCHED:
+                if target and self.invoices.get(target) is not None:
+                    # Only this movement's payment; other (partial) payments stay.
+                    self.invoices.remove_payment(
+                        target, list(filter(None, m["denik_id"].split(",")))
+                    )
+                elif target and self.docs.get(target) is not None:
+                    if m["poznamka"] == CODE_KNOWN_NOTE:
+                        pass  # the code was typed in when paying: the document stays as it was
+                    elif m["poznamka"] == ATTACHED_NOTE:
+                        # Only the code was attached: give the row its document number back.
+                        for entry_id in filter(None, m["denik_id"].split(",")):
+                            self.journal.set_number(entry_id, target)
+                    else:
+                        self.docs.unpay(target)
                 else:
-                    self.docs.unpay(target)
-            else:
-                for entry_id in filter(None, m["denik_id"].split(",")):
-                    self.journal.delete(entry_id)
+                    for entry_id in filter(None, m["denik_id"].split(",")):
+                        self.journal.delete(entry_id)
+        except (InvoiceError, ReceivedError, JournalError) as exc:
+            raise BankError(str(exc)) from exc
         return self.table(year_of(m["id"]) or 0).update(
             m["id"], {"stav": MatchState.OPEN.value, "parovani": "", "denik_id": "", "poznamka": ""}
         )

@@ -10,6 +10,7 @@ import pytest
 
 from app.config import FirmaConfig
 from app.journal import (
+    DENIK_SCHEMA,
     Account,
     EntryDraft,
     Journal,
@@ -284,3 +285,24 @@ def test_negative_cash_at_end_of_day_is_still_reported(journal: Journal) -> None
     journal.add(entry(day, Account.CASH, "výdaj", "200", 16, "Materiál"))
     warnings = journal.et_report(2027).warnings
     assert any("od 18. 10. záporný" in w for w in warnings)
+
+
+def test_deleting_one_half_of_transfer_deletes_both(journal: Journal) -> None:
+    _out, inn = journal.transfer(date(2027, 1, 5), Account.CASH, Account.BANK, D("50"), "Vklad")
+    journal.add(entry(date(2027, 1, 5), Account.BANK, "výdaj", "10", 21, "Poplatek"))
+    journal.delete(inn["id"])
+    assert [r["kategorie"] for r in journal.entries(2027)] == [21]
+    assert journal.et_report(2027).checks_ok
+
+
+def test_checks_catch_one_sided_transfer(journal: Journal) -> None:
+    out, _ = journal.transfer(date(2027, 1, 5), Account.CASH, Account.BANK, D("50"), "Vklad")
+    journal.storage.table(DENIK_SCHEMA, 2027).delete(out["id"])  # e.g. a hand-edited CSV
+    assert not journal.et_report(2027).checks_ok
+
+
+def test_manual_entry_cannot_be_transit_or_unknown_job(journal: Journal) -> None:
+    with pytest.raises(JournalError, match="Převod"):
+        journal.add(entry(date(2027, 1, 2), Account.BANK, "příjem", "1", 7))
+    with pytest.raises(JournalError, match="Zakázka neexistuje"):
+        journal.add(entry(date(2027, 1, 2), Account.BANK, "výdaj", "1", 15, zakazka_id="Z9999-001"))

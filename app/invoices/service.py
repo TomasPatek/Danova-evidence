@@ -148,12 +148,15 @@ class InvoiceService:
         )
 
     def payment_qr(self, invoice: Record) -> str | None:
-        if not self.firma.banka.iban or invoice["stav"] == InvoiceState.CANCELLED:
+        if not self.firma.banka.iban or invoice["stav"] not in OPEN_STATES:
+            return None
+        rest = self.remaining(invoice)
+        if rest <= 0:
             return None
         try:
             return build_spayd(
                 self.firma.banka.iban,
-                invoice["castka"],
+                rest,
                 vs=invoice["vs"],
                 message=f"Faktura {invoice['cislo']}",
                 currency=invoice["mena"],
@@ -219,9 +222,15 @@ class InvoiceService:
                     "Datum vystavení nesmí být dřív než u poslední faktury roku "
                     f"({last.day}. {last.month}. {last.year}), aby řada šla popořadě."
                 )
-            cislo = next_number(
-                (r["cislo"] for r in existing), year, fmt, start=self._start_for(year)
-            )
+            try:
+                cislo = next_number(
+                    (r["cislo"] for r in existing), year, fmt, start=self._start_for(year)
+                )
+            except NumberingError as exc:
+                raise InvoiceError(
+                    f"Číslo další faktury nejde určit: {exc}. Zkontrolujte formát číselné "
+                    "řady v Nastavení, musí odpovídat fakturám, které už v roce jsou."
+                ) from exc
             # Items first: a crash in between leaves orphan items (removed here on retry),
             # never an invoice without items.
             self._replace_items(items, cislo, draft.lines)
@@ -297,6 +306,12 @@ class InvoiceService:
                 f"Faktura vznikla v {invoice['zdroj']}; opravte ji tam a převezměte znovu."
             )
         self._validate(draft)
+        paid = self.paid_amount(cislo)
+        if paid and draft.total < paid:
+            raise InvoiceError(
+                f"Na fakturu už je zaplaceno {paid} Kč; nová částka nesmí být nižší. "
+                "Nejdřív zrušte úhradu."
+            )
         year = invoice["datum_vystaveni"].year
         if draft.datum_vystaveni.year != year:
             raise InvoiceError(
@@ -318,6 +333,8 @@ class InvoiceService:
                     "Datum vystavení nesmí být později než u následující faktury "
                     f"({after.day}. {after.month}. {after.year})."
                 )
+            if draft.zakazka_id != invoice["zakazka_id"]:
+                Journal(self.storage, self.firma).set_job(cislo, draft.zakazka_id)
             self._replace_items(items, cislo, draft.lines)
             record = invoices.update(
                 cislo,
@@ -335,6 +352,15 @@ class InvoiceService:
             self._release_job(old_job)
         if draft.zakazka_id:
             self._attach_job(draft.zakazka_id)
+        if paid and paid >= record["castka"]:
+            # Paid in full by the payments already recorded.
+            last = max(
+                r["datum_uhrady"] for r in Journal(self.storage, self.firma).for_document(cislo)
+            )
+            record = self._table_for(cislo).update(
+                cislo, {"stav": InvoiceState.PAID.value, "datum_uhrady": last}
+            )
+            self._sync_job_after_payment(record["zakazka_id"])
         if render_pdf is not None:
             record = self.write_pdf(record, render_pdf)
         return record
@@ -509,26 +535,61 @@ class InvoiceService:
         return record
 
     def mark_unpaid(self, cislo: str) -> Record:
-        """Undo payments entered by mistake (also partial ones)."""
+        """Undo all payments entered by mistake (also partial ones)."""
         invoice = self._require(cislo)
+        if invoice["stav"] == InvoiceState.CANCELLED:
+            raise InvoiceError("Faktura je stornovaná.")
         if invoice["stav"] != InvoiceState.PAID and not self.paid_amount(cislo):
             raise InvoiceError("Faktura není uhrazená.")
-        state = InvoiceState.SENT if invoice["datum_odeslani"] else InvoiceState.ISSUED
         Journal(self.storage, self.firma).remove_for_document(cislo)
+        return self._reopen(invoice)
+
+    def remove_payment(self, cislo: str, entry_ids: list[str]) -> Record:
+        """Undo one payment (its cash book rows); other payments of the invoice stay.
+
+        Without ``entry_ids`` (a payment before the start of the records, never written
+        into the cash book) the invoice is just open again.
+        """
+        invoice = self._require(cislo)
+        if invoice["stav"] == InvoiceState.CANCELLED:
+            raise InvoiceError("Faktura je stornovaná.")
+        if entry_ids:
+            Journal(self.storage, self.firma).remove_for_document(cislo, only=set(entry_ids))
+            if (
+                invoice["stav"] == InvoiceState.PAID
+                and self.paid_amount(cislo) >= invoice["castka"]
+            ):
+                return invoice  # what is left still pays the invoice in full
+        if invoice["stav"] != InvoiceState.PAID:
+            return invoice
+        return self._reopen(invoice)
+
+    def _reopen(self, invoice: Record) -> Record:
+        state = InvoiceState.SENT if invoice["datum_odeslani"] else InvoiceState.ISSUED
+        cislo = invoice["cislo"]
         record = self._table_for(cislo).update(cislo, {"stav": state.value, "datum_uhrady": None})
         if record["zakazka_id"]:
             self._set_job_state(record["zakazka_id"], JobState.INVOICED, only_from=(JobState.PAID,))
         return record
 
-    def cancel(self, cislo: str, reason: str) -> Record:
+    def cancel(self, cislo: str, reason: str, render_pdf: PdfRenderer | None = None) -> Record:
         invoice = self._require(cislo)
         if invoice["stav"] not in OPEN_STATES:
             raise InvoiceError("Stornovat lze jen neuhrazenou fakturu.")
+        paid = self.paid_amount(cislo)
+        if paid:
+            raise InvoiceError(
+                f"Na fakturu už je zaplaceno {paid} Kč. Nejdřív zrušte úhradu "
+                "(peníze vraťte zvlášť), pak fakturu stornujte."
+            )
         if not reason.strip():
             raise InvoiceError("Uveďte důvod storna.")
         record = self._table_for(cislo).update(
             cislo, {"stav": InvoiceState.CANCELLED.value, "duvod_storna": reason.strip()}
         )
+        if render_pdf is not None and not record.get("zdroj"):
+            # The PDF gets the cancellation banner and loses the payment QR code.
+            record = self.write_pdf(record, render_pdf)
         job_id = record["zakazka_id"]
         if job_id:
             active = [i for i in self.job_invoices(job_id) if i["stav"] != InvoiceState.CANCELLED]
@@ -560,6 +621,8 @@ class InvoiceService:
         old_job = invoice["zakazka_id"]
         if old_job == job_id:
             return invoice
+        # The payments go with the invoice: job income comes from the cash book.
+        Journal(self.storage, self.firma).set_job(cislo, job_id)
         record = self._table_for(cislo).update(cislo, {"zakazka_id": job_id})
         if old_job:
             self._release_job(old_job)

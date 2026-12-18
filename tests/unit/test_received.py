@@ -14,7 +14,7 @@ from app.ingest.files import UploadError
 from app.jobs import ZAKAZKY_SCHEMA
 from app.journal import Journal, PaymentMethod
 from app.received import Confirmation, ReceivedDocs, ReceivedError
-from app.storage import Storage
+from app.storage import LockedYearError, Storage
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "doklady"
 D = Decimal
@@ -345,3 +345,47 @@ def test_discarding_first_document_releases_linked_ones(docs: ReceivedDocs) -> N
     assert docs.require(second["id"])["navazuje_na"] == ""
     assert not docs.require(second["id"])["samostatny"]
     assert docs.require(second["id"])["stav"] == "ke kontrole"
+
+
+def test_document_cannot_be_paid_twice(
+    docs: ReceivedDocs, storage: Storage, firma: FirmaConfig
+) -> None:
+    rec = docs.confirm(None, confirmation())
+    docs.pay(rec["id"], date(2027, 1, 18), PaymentMethod.TRANSFER)
+    with pytest.raises(ReceivedError, match="už je uhrazený"):
+        docs.pay(rec["id"], date(2027, 1, 18), PaymentMethod.TRANSFER)
+    assert len(Journal(storage, firma).entries(2027)) == 1
+
+
+def test_editing_paid_document_of_locked_year_keeps_expense(
+    docs: ReceivedDocs, storage: Storage, firma: FirmaConfig
+) -> None:
+    firma.evidence.zacatek = "2026-10-01"
+    rec = docs.confirm(
+        None, confirmation(datum_vystaveni=date(2026, 12, 20)), today=date(2026, 12, 31)
+    )
+    docs.pay(rec["id"], date(2027, 1, 5), PaymentMethod.TRANSFER)
+    storage.set_locked(2026, True)
+    with pytest.raises(LockedYearError):
+        docs.confirm(
+            rec["id"],
+            confirmation(datum_vystaveni=date(2026, 12, 20), datum_uhrady=date(2027, 1, 5)),
+            today=date(2027, 1, 10),
+        )
+    assert len(Journal(storage, firma).for_document(rec["id"])) == 1
+    assert docs.require(rec["id"])["stav"] == "uhrazen"
+
+
+def test_linking_document_of_locked_year_keeps_expense(
+    docs: ReceivedDocs, storage: Storage, firma: FirmaConfig
+) -> None:
+    firma.evidence.zacatek = "2026-10-01"
+    first = docs.confirm(None, confirmation(vs="1"), today=date(2026, 12, 31))
+    second = docs.confirm(
+        None, confirmation(vs="2", datum_vystaveni=date(2026, 12, 20)), today=date(2026, 12, 31)
+    )
+    docs.pay(second["id"], date(2027, 1, 5), PaymentMethod.TRANSFER)
+    storage.set_locked(2026, True)
+    with pytest.raises(LockedYearError):
+        docs.link(second["id"], first["id"])
+    assert len(Journal(storage, firma).for_document(second["id"])) == 1

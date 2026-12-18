@@ -36,7 +36,7 @@ from app.invoices.service import InvoiceDraft, InvoiceError, InvoiceService
 from app.jobs import ZAKAZKY_SCHEMA
 from app.journal import Account, EntryDraft, Journal, JournalError, PaymentMethod
 from app.money import ZERO
-from app.storage import CsvTable, Record, Storage
+from app.storage import CsvTable, LockedYearError, Record, Storage
 from app.storage.atomic import atomic_write_bytes
 from app.storage.csvformat import Column, ColumnKind, TableSchema
 from app.tax.categories import EXPENSE_COLUMNS, Direction
@@ -404,6 +404,7 @@ class ReceivedDocs:
                 parent = self.payment_root({**current, **values})
             if parent is not None:
                 values.update(self._mirror(parent), navazuje_na=parent["id"])
+        paired: list[tuple[int, Record]] = []
         if doc_id is None:
             year = (today or date.today()).year
             record = self.table(year).insert(
@@ -411,17 +412,52 @@ class ReceivedDocs:
             )
         else:
             self.require(doc_id)
+            doc_year = year_of(doc_id) or 0
+            if self.storage.is_locked(doc_year):
+                raise LockedYearError(doc_year)  # before anything is removed
+            journal = Journal(self.storage, self.firma)
+            old_rows = {r["id"] for r in journal.for_document(doc_id)}
+            paired = journal.bank_movements_of(old_rows) if old_rows else []
             # Editing a paid document replaces its cash book row.
-            Journal(self.storage, self.firma).remove_for_document(doc_id)
-            record = self.table(year_of(doc_id) or 0).update(doc_id, values)
+            journal.remove_for_document(doc_id)
+            record = self.table(doc_year).update(doc_id, values)
         self.templates.learn(values["dodavatel_ico"], values)
         if parent is not None:
             return record  # the payment belongs to the first document
         if c.datum_uhrady is not None:
-            record = self.pay(
-                record["id"], c.datum_uhrady, PaymentMethod(c.zpusob_uhrady), c.kod_transakce
-            )
+            code = c.kod_transakce or next((m["kod_transakce"] for _, m in paired), "")
+            record = self.pay(record["id"], c.datum_uhrady, PaymentMethod(c.zpusob_uhrady), code)
+        self._repair_bank(record, paired)
         return record
+
+    def _repair_bank(self, doc: Record, paired: list[tuple[int, Record]]) -> None:
+        """After an edit, point the bank movement back at the new cash book row.
+
+        If the document is no longer paid from the account with the same amount, the
+        movement stays unmatched and shows up in the bank to be resolved.
+        """
+        if not paired or doc["stav"] != DocState.PAID:
+            return
+        from app.banks.book import BANKA_SCHEMA, MatchState  # the bank book imports this module
+
+        rows = [
+            r
+            for r in Journal(self.storage, self.firma).for_document(doc["id"])
+            if r["ucet"] == Account.BANK
+        ]
+        for year, m in paired:
+            row = next((r for r in rows if r["castka"] == m["castka"]), None)
+            if row is None:
+                continue
+            self.storage.table(BANKA_SCHEMA, year).update(
+                m["id"],
+                {
+                    "stav": MatchState.MATCHED.value,
+                    "parovani": doc["id"],
+                    "denik_id": row["id"],
+                    "poznamka": m["poznamka"],
+                },
+            )
 
     def pay(
         self, doc_id: str, when: date, method: PaymentMethod, kod_transakce: str = ""
@@ -433,6 +469,8 @@ class ReceivedDocs:
             )
         if doc["stav"] == DocState.REVIEW:
             raise ReceivedError("Doklad nejdřív zkontrolujte a potvrďte.")
+        if doc["stav"] == DocState.PAID:
+            raise ReceivedError("Doklad už je uhrazený.")
         journal = Journal(self.storage, self.firma)
         start = journal.start
         if start is not None and when >= start:
@@ -549,6 +587,8 @@ class ReceivedDocs:
                 "Doklad je spárovaný s pohybem v bance. Nejdřív zrušte spárování v Bance, "
                 "nebo propojte opačně (tento doklad jako první)."
             )
+        if self.storage.is_locked(year_of(doc_id) or 0):
+            raise LockedYearError(year_of(doc_id) or 0)  # before the cash book row is removed
         Journal(self.storage, self.firma).remove_for_document(doc_id)
         values: Record = {"navazuje_na": parent["id"], "samostatny": False, **self._mirror(parent)}
         for key in ("kontakt_id", "kategorie", "zakazka_id", "dodavatel_nazev"):

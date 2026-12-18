@@ -17,10 +17,12 @@ from pathlib import Path
 
 from app.config import FirmaConfig
 from app.ingest.files import FileKind, UploadError, detect
+from app.jobs import ZAKAZKY_SCHEMA
 from app.money import ZERO, parse_csv_amount, round_money, sum_money
 from app.storage import Record, Storage
 from app.storage.atomic import atomic_write_bytes, file_lock
 from app.storage.csvformat import Column, ColumnKind, TableSchema
+from app.storage.store import LockedYearError
 from app.tax.categories import Direction, categories, category
 
 # Transit columns of ET 328: the counterpart of a transfer between cash and bank.
@@ -162,7 +164,9 @@ class EtReport:
         income_ok = t[8] == sum_money(t[c] for c in range(9, 14))
         expense_ok = t[14] == sum_money(t[c] for c in range(15, 24))
         movements = t[1] - t[2] + t[4] - t[5] + t[6] - t[7]
-        return income_ok and expense_ok and movements - t[8] + t[14] == ZERO
+        # Both halves of every cash <-> bank transfer must be there.
+        transit_ok = t[TRANSIT_INCOME] == t[TRANSIT_EXPENSE]
+        return income_ok and expense_ok and transit_ok and movements - t[8] + t[14] == ZERO
 
     @property
     def taxable_income(self) -> Decimal:
@@ -314,6 +318,12 @@ class Journal:
 
     def add(self, d: EntryDraft) -> Record:
         self._validate(d)
+        if d.kategorie in (TRANSIT_INCOME, TRANSIT_EXPENSE):
+            raise JournalError(
+                "Převod mezi pokladnou a účtem zapište přes Převod, ať vzniknou obě strany."
+            )
+        if d.zakazka_id and self.storage.table(ZAKAZKY_SCHEMA).get(d.zakazka_id) is None:
+            raise JournalError("Zakázka neexistuje.")
         year = d.datum.year
         table = self.storage.table(DENIK_SCHEMA, year)
         return table.insert(lambda rows: self._record(rows, d, year))
@@ -400,16 +410,88 @@ class Journal:
             entry_id, {"cislo_dokladu": text}
         )
 
+    def transfer_pair(self, entry: Record) -> Record | None:
+        """The other half of a cash <-> bank transfer (written right next to it)."""
+        if entry["kategorie"] not in (TRANSIT_INCOME, TRANSIT_EXPENSE):
+            return None
+        seq = _id_seq(entry["id"])
+        year = entry["datum_uhrady"].year
+        for row in self.storage.table(DENIK_SCHEMA, year).all():
+            if (
+                abs(_id_seq(row["id"]) - seq) == 1
+                and row["kategorie"] in (TRANSIT_INCOME, TRANSIT_EXPENSE)
+                and row["kategorie"] != entry["kategorie"]
+                and row["datum_uhrady"] == entry["datum_uhrady"]
+                and row["castka"] == entry["castka"]
+                and row["popis"] == entry["popis"]
+                and row["ucet"] != entry["ucet"]
+            ):
+                return row
+        return None
+
+    def bank_movements_of(self, entry_ids: set[str]) -> list[tuple[int, Record]]:
+        """Matched bank movements that point at any of ``entry_ids``."""
+        from app.banks.book import BANKA_SCHEMA, MatchState  # the bank book imports this module
+
+        years = {int(i[1:5]) for i in entry_ids if _ENTRY_ID_RE.match(i)}
+        found: list[tuple[int, Record]] = []
+        for year in sorted({y + d for y in years for d in (-1, 0, 1)}):
+            if not (self.storage.data_dir / str(year) / BANKA_SCHEMA.name).exists():
+                continue
+            for m in self.storage.table(BANKA_SCHEMA, year).all():
+                linked = set(filter(None, m["denik_id"].split(",")))
+                if m["stav"] == MatchState.MATCHED and linked & entry_ids:
+                    found.append((year, m))
+        return found
+
     def delete(self, entry_id: str) -> None:
+        """Remove a row; a transfer loses both halves, a bank movement its pairing."""
         m = re.match(r"^D(\d{4})-\d+$", entry_id)
         if not m:
             raise JournalError("Neplatný zápis.")
         table = self.storage.table(DENIK_SCHEMA, int(m.group(1)))
         row = table.get(entry_id)
-        table.delete(entry_id)
-        path = self.attachment_path(row) if row else None
-        if path is not None:
-            path.unlink(missing_ok=True)
+        if row is None:
+            return
+        rows = [row]
+        pair = self.transfer_pair(row)
+        if pair is not None:
+            rows.append(pair)
+        ids = {r["id"] for r in rows}
+        movements = self.bank_movements_of(ids)
+        # Check the year lock first, so nothing is half done.
+        for year in {int(m.group(1))} | {y for y, _ in movements}:
+            if self.storage.is_locked(year):
+                raise LockedYearError(year)
+        for r in rows:
+            table.delete(r["id"])
+            path = self.attachment_path(r)
+            if path is not None:
+                path.unlink(missing_ok=True)
+        if movements:
+            from app.banks.book import BANKA_SCHEMA, MatchState
+
+            for year, mv in movements:
+                self.storage.table(BANKA_SCHEMA, year).update(
+                    mv["id"],
+                    {
+                        "stav": MatchState.OPEN.value,
+                        "parovani": "",
+                        "denik_id": "",
+                        "poznamka": "",
+                    },
+                )
+
+    def set_job(self, doklad_id: str, zakazka_id: str) -> None:
+        """Move the cash book rows of a document to another job."""
+        rows = [r for r in self.for_document(doklad_id) if r["zakazka_id"] != zakazka_id]
+        for year in {r["datum_uhrady"].year for r in rows}:
+            if self.storage.is_locked(year):
+                raise LockedYearError(year)
+        for r in rows:
+            self.storage.table(DENIK_SCHEMA, r["datum_uhrady"].year).update(
+                r["id"], {"zakazka_id": zakazka_id}
+            )
 
     # -- attachments (photo of a cash document) ------------------------------------
 
@@ -464,8 +546,13 @@ class Journal:
             path.unlink(missing_ok=True)
         return record
 
-    def remove_for_document(self, doklad_id: str) -> None:
-        for r in self.for_document(doklad_id):
+    def remove_for_document(self, doklad_id: str, only: set[str] | None = None) -> None:
+        """Remove the rows of a document (or just those in ``only``)."""
+        rows = [r for r in self.for_document(doklad_id) if only is None or r["id"] in only]
+        for year in {r["datum_uhrady"].year for r in rows}:
+            if self.storage.is_locked(year):
+                raise LockedYearError(year)
+        for r in rows:
             self.delete(r["id"])
 
     # -- ET 328 ------------------------------------------------------------------

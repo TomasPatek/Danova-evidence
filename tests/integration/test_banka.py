@@ -199,3 +199,16 @@ def test_balance_message_check_on_dashboard(ready: TestClient) -> None:
     ready.post("/banka/nahrat", data={"csrf_token": token(ready)}, files=files)
     dashboard = ready.get("/").text
     assert "sedí s bankou" in dashboard and "nesedí" not in dashboard
+
+
+def test_dropped_connection_during_fetch_is_reported(
+    mail_client: TestClient, mailbox: FakeMailbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken_move(uid: str, folder: str) -> None:
+        raise ConnectionResetError
+
+    monkeypatch.setattr(mailbox, "move", broken_move)
+    mailbox.inbox.update({"1": doc_mail()})
+    resp = mail_client.post("/posta/stahnout", data={"csrf_token": token(mail_client)})
+    assert resp.headers["location"] == "/posta?chyba=1"
+    assert "ConnectionResetError" in mail_client.get("/posta").text

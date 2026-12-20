@@ -8,6 +8,16 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
 
 ### Přidáno
 
+- Účtenky EET z aplikace MOJE eet: PDF účtenky přeposlané e-mailem do schránky aplikace nebo
+  nahrané v *Příjmech* (i omylem ve *Výdajích*) aplikace pozná podle pokladny MOJE EET, čísla
+  účtenky a vašeho IČO a zařadí je do *Příjmy → Účtenky EET → Ke kontrole*. Stejnou účtenku
+  (stejný POK, číslo nebo soubor) neuloží dvakrát. Nový soubor `uctenky.csv`, návod
+  [Účtenky EET](docs/eet.md).
+- Kontrola účtenky s náhledem: *Hotově* zapíše příjem do pokladny s číslem účtenky v deníku;
+  *QR kódem nebo kartou* počká na platbu v *Bance* a spáruje se podle částky do 7 dní. Účtenka
+  může být i úhradou vydané faktury, celou nebo částečnou; faktura, jejíž číslo je
+  v položkách, se předvybere. Storno účtenky se zatím zapisuje ručně v deníku.
+- Tržby z účtenek v detailu zakázky a počet účtenek ke kontrole na *Přehledu*.
 - Detail faktury ukazuje, kolik je zaplaceno a kolik zbývá, se všemi úhradami v deníku. Úhradu
   jde zadat i částečnou (pole *Částka*). Zbývající částku ukazuje i seznam faktur, úvodní
   stránka počítá v neuhrazených jen zbytek a zakázka v *uhrazeno* i částečné úhrady.
@@ -39,6 +49,8 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
 
 ### Změněno
 
+- Vlastní účtenka z MOJE eet se už nenabízí k převzetí jako vydaná faktura. Stránka *Pošta*
+  ukazuje počet převzatých a přeskočených účtenek.
 - Menu: sekce *Faktury* se jmenuje *Příjmy* a *Doklady* se jmenují *Výdaje*. Adresy stránek
   zůstaly stejné.
 - Zakázka má vlastní *stav práce* (poptávka, rozpracováno, dokončeno), který faktury nemění.

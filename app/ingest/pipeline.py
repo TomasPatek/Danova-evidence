@@ -20,6 +20,7 @@ from app.ingest.own_invoice import OWN_INVOICE, is_own_document, read_own_invoic
 from app.ingest.pdftext import extract_text_fields, normalize, pdf_text
 from app.ingest.qr import pdf_images, read_qr
 from app.ingest.templates import SupplierTemplates
+from app.jobs import JobState, is_running, work_state
 from app.storage import Record
 from app.tax.categories import Direction, default_category
 
@@ -115,7 +116,8 @@ def complete(ex: Extraction, contacts: list[Record], jobs: list[Record]) -> None
 
 
 def _suggest_job(ex: Extraction, jobs: list[Record]) -> None:
-    active = [j for j in jobs if j["stav"] != "uhrazeno"]
+    # A paid job is closed, unless the work on it still goes on (a paid deposit).
+    active = [j for j in jobs if j["stav"] != "uhrazeno" or is_running(j)]
     text = ex.text.lower()
     if text:
         for job in active:
@@ -125,6 +127,6 @@ def _suggest_job(ex: Extraction, jobs: list[Record]) -> None:
             ):
                 ex.offer("zakazka_id", job["id"], "návrh podle textu dokladu", certain=False)
                 return
-    running = [j for j in active if j["stav"] == "rozpracováno"]
+    running = [j for j in active if work_state(j) == JobState.IN_PROGRESS]
     if len(running) == 1:
         ex.offer("zakazka_id", running[0]["id"], "jediná rozpracovaná zakázka", certain=False)

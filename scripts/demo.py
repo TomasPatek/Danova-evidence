@@ -80,6 +80,7 @@ def _job(jid: str, kontakt: str, nazev: str, stav: str, started: date) -> dict[s
         "datum_zalozeni": started,
         "datum_dokonceni": None,
         "poznamka": "",
+        "stav_prace": stav,
     }
 
 

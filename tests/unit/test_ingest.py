@@ -189,6 +189,25 @@ def test_single_running_job_is_suggested() -> None:
     assert ex.get("zakazka_id") == "Z1"
 
 
+def test_running_job_with_a_paid_deposit_is_suggested() -> None:
+    ex = Extraction()
+    complete(
+        ex,
+        [],
+        [
+            {
+                "id": "Z1",
+                "stav": "uhrazeno",
+                "stav_prace": "rozpracováno",
+                "nazev": "X",
+                "adresa_realizace": "",
+            },
+            {"id": "Z2", "stav": "uhrazeno", "stav_prace": "dokončeno", "nazev": "Y"},
+        ],
+    )
+    assert ex.get("zakazka_id") == "Z1"
+
+
 # -- own invoices issued elsewhere ------------------------------------------------------
 
 

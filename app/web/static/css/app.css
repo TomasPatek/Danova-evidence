@@ -214,6 +214,19 @@ ul.plain { list-style: none; padding: 0; margin: 0 0 .75rem; display: flex; flex
 .qr-card { text-align: center; }
 img.qr { width: 200px; max-width: 100%; height: auto; background: #fff; padding: 6px; border-radius: 6px; }
 
+/* Job: state line, photos taken on site, payments. */
+.job-state { margin: -.5rem 0 1rem; }
+#fotky + .grid { margin-top: 1rem; }
+form.photo-upload input[type=file] { font: inherit; max-width: 100%; }
+.gallery { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: .75rem; }
+.gallery li { min-width: 0; }
+.gallery figure { margin: 0; }
+.gallery img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--border); }
+.gallery figcaption { font-size: .9rem; margin-top: .3rem; overflow-wrap: anywhere; }
+.gallery details form { margin-top: .5rem; gap: .5rem; }
+#platby .table-wrap + .facts { margin-top: .75rem; }
+table.payments td + td { overflow-wrap: anywhere; width: 100%; }
+
 @media (max-width: 640px) {
   .hide-mobile { display: none; }
   .line { grid-template-columns: 1fr 1fr; }

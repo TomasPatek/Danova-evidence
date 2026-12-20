@@ -14,7 +14,7 @@ from app.banks.book import BankBook
 from app.config import FirmaConfig
 from app.invoices.schemas import InvoiceState
 from app.invoices.service import OPEN_STATES, InvoiceService
-from app.jobs import ZAKAZKY_SCHEMA, JobState
+from app.jobs import ZAKAZKY_SCHEMA, is_running
 from app.journal import Journal
 from app.mail.fetch import MailProcessor
 from app.money import ZERO, sum_money
@@ -61,7 +61,8 @@ def _overview(request: Request, firma: FirmaConfig) -> dict[str, Any]:
         if i["datum_vystaveni"].year == today.year and i["stav"] != InvoiceState.CANCELLED
     ]
     jobs = request.app.state.storage.table(ZAKAZKY_SCHEMA).all()
-    running = [j for j in jobs if j["stav"] in (JobState.INQUIRY, JobState.IN_PROGRESS)]
+    # Work still going on, also when a deposit invoice is already issued (or paid).
+    running = [j for j in jobs if is_running(j)]
     received = ReceivedDocs(request.app.state.storage, firma)
     docs = received.all()
     booked = [d for d in docs if d["stav"] != DocState.REVIEW]

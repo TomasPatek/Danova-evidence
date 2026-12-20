@@ -25,20 +25,29 @@ from app.ingest.pdfrender import render_page
 from app.invoices.service import DraftLine, InvoiceDraft
 from app.jobs import ZAKAZKY_SCHEMA
 from app.journal import Journal, PaymentMethod
-from app.money import parse_user_amount
+from app.money import amount_error, parse_user_amount
+from app.receipts import intake
 from app.received import (
     OWN_INVOICE_TYPE,
     Confirmation,
     DocSource,
     DocState,
     DocType,
+    Duplicate,
     ReceivedDocs,
     ReceivedError,
     year_of,
 )
-from app.storage import Record
+from app.storage import LockedYearError, Record
 from app.tax.categories import EXPENSE_COLUMNS, hints_for_expense
-from app.web.forms import parse_date
+from app.web.forms import (
+    MAX_UPLOAD_FILES,
+    error_status,
+    over_file_limit,
+    parse_date,
+    parse_year,
+)
+from app.web.routes_receipts import duplicate_notice, new_notice
 from app.web.security import verify_csrf
 from app.web.templating import render
 
@@ -46,7 +55,6 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/doklady", dependencies=[Depends(verify_csrf)])
 
 PREVIEW_SCALE = 1.4
-MAX_FILES = 20
 
 
 def _docs(request: Request) -> ReceivedDocs:
@@ -72,6 +80,59 @@ def _jobs(request: Request, current: str = "") -> list[Record]:
     return jobs
 
 
+def _cash_warning(
+    request: Request, doc_id: str | None, when: date | None, method: str, amount: Decimal | None
+) -> str | None:
+    """Warning when paying a document in cash would take the cash desk below zero.
+
+    Nothing is written for a document that follows the payment of another one, and an
+    edit that keeps the same cash payment changes nothing either.
+    """
+    if when is None or amount is None or method != PaymentMethod.CASH.value:
+        return None
+    docs = _docs(request)
+    journal = Journal(request.app.state.storage, docs.firma)
+    exclude: set[str] = set()
+    if doc_id is not None:
+        doc = docs.get(doc_id)
+        if doc is None or doc["navazuje_na"]:
+            return None
+        rows = journal.for_document(doc_id)
+        if any(
+            r["ucet"] == "hotovost" and r["datum_uhrady"] == when and r["castka"] == amount
+            for r in rows
+        ):
+            return None
+        exclude = {r["id"] for r in rows}
+    short = journal.cash_shortfall(when, amount, exclude=exclude)
+    return short.message() if short is not None else None
+
+
+def _review_cash_warning(
+    request: Request, doc_id: str | None, conf: Confirmation, form: FormData
+) -> str | None:
+    if form.get("pokladna_minus") or conf.datum_uhrady is None:
+        return None
+    if doc_id is not None:
+        docs = _docs(request)
+        doc = docs.require(doc_id)
+        planned = {
+            **doc,
+            "typ": conf.typ,
+            "vs": conf.vs.strip(),
+            "ucet": conf.ucet.strip(),
+            "datum_vystaveni": conf.datum_vystaveni,
+        }
+        if (
+            doc["stav"] == DocState.REVIEW
+            and not doc["navazuje_na"]
+            and not docs.children(doc_id)
+            and docs.payment_root(planned) is not None
+        ):
+            return None  # it will follow the payment of the first document
+    return _cash_warning(request, doc_id, conf.datum_uhrady, conf.zpusob_uhrady, conf.castka)
+
+
 # -- list and upload ------------------------------------------------------------
 
 
@@ -87,13 +148,14 @@ def doc_list(request: Request, filtr: str = "", rok: str = "") -> Response:
         shown = unpaid
     else:
         years = docs.years()
-        year = int(rok) if rok.isdigit() else (years[0] if years else date.today().year)
+        year = parse_year(rok) or (years[0] if years else date.today().year)
         shown = [d for d in rows if year_of(d["id"]) == year]
     shown.sort(key=lambda d: d["id"], reverse=True)
     return render(
         request,
         "doklady/seznam.html",
         rows=shown,
+        duplicates=_queue_duplicates(docs, shown),
         queue_count=len(queue),
         unpaid_count=len(unpaid),
         filtr=filtr,
@@ -113,20 +175,33 @@ async def doc_upload(request: Request) -> Response:
     limit = request.app.state.settings.max_upload_bytes
     docs = _docs(request)
     created: list[str] = []
-    errors: list[str] = []
-    for f in files[:MAX_FILES]:
+    receipts: list[str] = []
+    notices: list[dict[str, str]] = []
+    errors = over_file_limit([f.filename or "soubor" for f in files])
+    for f in files[:MAX_UPLOAD_FILES]:
         data = await f.read(limit + 1)
         name = (f.filename or "soubor")[:80]
         if len(data) > limit:
             errors.append(f"{name}: soubor je větší než {limit // (1024 * 1024)} MB.")
             continue
         try:
-            created.append(docs.upload(data, source)["id"])
-        except UploadError as exc:
+            got = intake(request.app.state.storage, docs.firma, data, source)
+        except (UploadError, LockedYearError) as exc:
             errors.append(f"{name}: {exc}")
-    log.info("Uploaded %d received documents", len(created))
-    if errors:
-        return _list_with_errors(request, errors, uploaded=len(created))
+            continue
+        # Your own receipt from MOJE eet is income: it waits in Příjmy, not here.
+        if got.duplicate:
+            notices.append(duplicate_notice(name, got.record, got.reason))
+        elif got.kind == "uctenka":
+            receipts.append(got.record["id"])
+            notices.append(new_notice(name, got.record))
+        else:
+            created.append(got.record["id"])
+    log.info("Uploaded %d received documents, %d EET receipts", len(created), len(receipts))
+    if not errors and not created and len(receipts) == 1 and len(notices) == 1:
+        return RedirectResponse(f"/uctenky/{receipts[0]}", status_code=303)
+    if errors or notices:
+        return _list_with_errors(request, errors, uploaded=len(created), notices=notices)
     target = f"/doklady/{created[0]}" if len(created) == 1 else "/doklady?filtr=kontrola"
     if request.headers.get("HX-Request"):
         # Photo form submitted by HTMX: let the browser load the review page.
@@ -134,14 +209,30 @@ async def doc_upload(request: Request) -> Response:
     return RedirectResponse(target, status_code=303)
 
 
-def _list_with_errors(request: Request, errors: list[str], uploaded: int = 0) -> Response:
+def _queue_duplicates(docs: ReceivedDocs, rows: list[Record]) -> dict[str, list[Duplicate]]:
+    """Possible duplicates of the documents waiting for review (shown in the list)."""
+    out = {}
+    for d in rows:
+        if d["stav"] == DocState.REVIEW and (found := docs.duplicates(d)):
+            out[d["id"]] = found
+    return out
+
+
+def _list_with_errors(
+    request: Request,
+    errors: list[str],
+    uploaded: int = 0,
+    notices: list[dict[str, str]] | None = None,
+) -> Response:
     docs = _docs(request)
     rows = docs.queue()
     return render(
         request,
         "doklady/seznam.html",
-        status_code=400,
+        status_code=400 if errors else 200,
+        notices=notices or [],
         rows=rows,
+        duplicates=_queue_duplicates(docs, rows),
         queue_count=len(rows),
         unpaid_count=len([d for d in docs.all() if d["stav"] == DocState.CONFIRMED]),
         filtr="kontrola",
@@ -150,6 +241,7 @@ def _list_with_errors(request: Request, errors: list[str], uploaded: int = 0) ->
         rok="",
         errors=errors,
         info=f"Nahráno dokladů: {uploaded}." if uploaded else None,
+        replace_url="/doklady?filtr=kontrola",
     )
 
 
@@ -190,6 +282,7 @@ def _form_page(request: Request, doc: Record, status_code: int = 200, **ctx: Any
         jobs=_jobs(request, str(doc.get("zakazka_id") or "")),
         children=docs.children(str(doc["id"])) if doc.get("id") else [],
         link_options=docs.link_options(doc) if doc.get("id") and "navazuje_na" in doc else [],
+        duplicates=_duplicates_of(docs, doc),
         journal_ready=Journal(request.app.state.storage, docs.firma).ready,
         journal_rows=(
             Journal(request.app.state.storage, docs.firma).for_document(str(doc["id"]))
@@ -199,6 +292,13 @@ def _form_page(request: Request, doc: Record, status_code: int = 200, **ctx: Any
         today=date.today(),
         **ctx,
     )
+
+
+def _duplicates_of(docs: ReceivedDocs, doc: Record) -> list[Duplicate]:
+    """Earlier documents the shown one may duplicate (also for values typed in the form)."""
+    if not doc.get("id") and not doc.get("cislo_dodavatele"):
+        return []
+    return docs.duplicates(doc)
 
 
 def _confirmation(form: FormData) -> tuple[Confirmation, list[str], dict[str, Any]]:
@@ -233,8 +333,8 @@ def _confirmation(form: FormData) -> tuple[Confirmation, list[str], dict[str, An
     if raw["castka"]:
         try:
             amount = parse_user_amount(raw["castka"])
-        except ValueError:
-            errors.append("Částka není platné číslo.")
+        except ValueError as exc:
+            errors.append(amount_error(exc))
     try:
         column = int(raw["kategorie"])
     except ValueError:
@@ -256,6 +356,7 @@ def _confirmation(form: FormData) -> tuple[Confirmation, list[str], dict[str, An
         datum_uhrady=paid,
         poznamka=raw["poznamka"],
         kod_transakce=raw["kod_transakce"],
+        neni_duplicita=bool(form.get("neni_duplicita")),
     )
     # Values to redisplay the form after an error.
     echo: dict[str, Any] = {
@@ -265,6 +366,7 @@ def _confirmation(form: FormData) -> tuple[Confirmation, list[str], dict[str, An
         "datum_vystaveni": issued,
         "datum_splatnosti": due,
         "datum_uhrady": paid,
+        "neni_duplicita": conf.neni_duplicita,
     }
     return conf, errors, echo
 
@@ -287,17 +389,23 @@ def doc_new(request: Request) -> Response:
 
 @router.post("/novy")
 async def doc_create(request: Request) -> Response:
-    conf, errors, echo = _confirmation(await request.form())
-    if not errors:
+    form = await request.form()
+    conf, errors, echo = _confirmation(form)
+    status = 400
+    cash_warning = None if errors else _review_cash_warning(request, None, conf, form)
+    if not errors and not cash_warning:
         try:
             rec = _docs(request).confirm(None, conf)
-        except ReceivedError as exc:
+        except (ReceivedError, LockedYearError) as exc:
             errors = str(exc).splitlines()
+            status = error_status(exc)
         else:
             _rematch_bank(request)
             return RedirectResponse(f"/doklady/{rec['id']}?ulozeno=1", status_code=303)
     doc = {"id": "", "stav": "", "soubor": "", "nejista_pole": "", **echo}
-    return _form_page(request, doc, status_code=400, errors=errors, manual=True)
+    return _form_page(
+        request, doc, status_code=status, errors=errors, manual=True, cash_warning=cash_warning
+    )
 
 
 @router.get("/ares")
@@ -360,6 +468,10 @@ def _own_page(request: Request, doc: Record, status_code: int = 200, **ctx: Any)
             "castka": f"{own.castka:.2f}".replace(".", ",") if own.castka else "",
             "popis": own.popis,
             "zakazka_id": "",
+            # Read from the PDF ("Zaplaceno", "Forma úhrady: hotově"): paid before issuing.
+            "uhrazeno": "1" if doc["datum_uhrady"] else "",
+            "datum_uhrady": doc["datum_uhrady"].isoformat() if doc["datum_uhrady"] else "",
+            "zpusob_uhrady": doc["zpusob_uhrady"] or PaymentMethod.TRANSFER.value,
         }
     pages = 0
     path = docs.file_path(doc)
@@ -379,6 +491,8 @@ def _own_page(request: Request, doc: Record, status_code: int = 200, **ctx: Any)
         contacts=contacts,
         jobs=_jobs(request),
         pages=pages,
+        methods=PaymentMethod,
+        today=date.today(),
         **ctx,
     )
 
@@ -411,18 +525,34 @@ async def doc_take_over(request: Request, doc_id: str) -> Response:
             "castka",
             "popis",
             "zakazka_id",
+            "uhrazeno",
+            "datum_uhrady",
+            "zpusob_uhrady",
         )
     }
     errors: list[str] = []
     issued = parse_date(v["datum_vystaveni"], "datum vystavení", errors)
+    paid = None
+    if v["uhrazeno"]:
+        when = parse_date(v["datum_uhrady"], "datum úhrady", errors)
+        if when is not None and when > date.today():
+            errors.append("Datum úhrady nesmí být v budoucnosti.")
+        method = (
+            PaymentMethod(v["zpusob_uhrady"])
+            if v["zpusob_uhrady"] in {m.value for m in PaymentMethod}
+            else PaymentMethod.TRANSFER
+        )
+        if when is not None:
+            paid = (when, method)
     due = parse_date(v["datum_splatnosti"], "datum splatnosti", errors)
     try:
         amount = parse_user_amount(v["castka"])
-    except ValueError:
-        errors.append("Částka není platné číslo.")
+    except ValueError as exc:
+        errors.append(amount_error(exc))
         amount = None
     if not v["popis"]:
         errors.append("Vyplňte, co fakturujete.")
+    status = 400
     if not errors and issued and due and amount is not None:
         draft = InvoiceDraft(
             kontakt_id=v["kontakt_id"],
@@ -440,25 +570,30 @@ async def doc_take_over(request: Request, doc_id: str) -> Response:
         )
         docs = _docs(request)
         try:
-            invoice = docs.take_over(doc_id, v["cislo"], customer, draft, vs=v["vs"])
-        except ReceivedError as exc:
+            invoice = docs.take_over(doc_id, v["cislo"], customer, draft, vs=v["vs"], paid=paid)
+        except (ReceivedError, LockedYearError) as exc:
             errors = str(exc).splitlines()
+            status = error_status(exc)
         else:
             _rematch_bank(request)
             log.info("Own invoice taken over")
             return RedirectResponse(f"/faktury/{invoice['cislo']}?prevzato=1", status_code=303)
-    return _own_page(request, doc, status_code=400, v=v, errors=errors)
+    return _own_page(request, doc, status_code=status, v=v, errors=errors)
 
 
 @router.post("/{doc_id}")
 async def doc_confirm(request: Request, doc_id: str) -> Response:
     doc = _get(request, doc_id)
-    conf, errors, echo = _confirmation(await request.form())
-    if not errors:
+    form = await request.form()
+    conf, errors, echo = _confirmation(form)
+    status = 400
+    cash_warning = None if errors else _review_cash_warning(request, doc_id, conf, form)
+    if not errors and not cash_warning:
         try:
             _docs(request).confirm(doc_id, conf)
-        except ReceivedError as exc:
+        except (ReceivedError, LockedYearError) as exc:
             errors = str(exc).splitlines()
+            status = error_status(exc)
         else:
             _rematch_bank(request)
             nxt = _docs(request).queue()
@@ -467,7 +602,9 @@ async def doc_confirm(request: Request, doc_id: str) -> Response:
                     f"/doklady/{nxt[0]['id']}?potvrzeno={doc_id}", status_code=303
                 )
             return RedirectResponse(f"/doklady/{doc_id}?ulozeno=1", status_code=303)
-    return _form_page(request, {**doc, **echo}, status_code=400, errors=errors)
+    return _form_page(
+        request, {**doc, **echo}, status_code=status, errors=errors, cash_warning=cash_warning
+    )
 
 
 @router.post("/{doc_id}/uhradit")
@@ -480,15 +617,36 @@ async def doc_pay(request: Request, doc_id: str) -> Response:
         errors.append("Vyberte způsob úhrady.")
     if when and when > date.today():
         errors.append("Datum úhrady nesmí být v budoucnosti.")
+    status = 400
+    cash_warning = None
+    if not errors and when and not form.get("pokladna_minus"):
+        doc = _get(request, doc_id)
+        if doc["stav"] == DocState.CONFIRMED and not doc["navazuje_na"]:
+            cash_warning = _cash_warning(request, doc_id, when, method, doc["castka"])
+    if cash_warning:
+        return _form_page(
+            request,
+            _get(request, doc_id),
+            status_code=400,
+            pay_warning=cash_warning,
+            pay_values={
+                "datum_uhrady": when.isoformat() if when else "",
+                "zpusob_uhrady": method,
+                "kod_transakce": str(form.get("kod_transakce", "")).strip(),
+            },
+        )
     if not errors and when:
         try:
             _docs(request).pay(
                 doc_id, when, PaymentMethod(method), str(form.get("kod_transakce", "")).strip()
             )
-        except ReceivedError as exc:
+        except (ReceivedError, LockedYearError) as exc:
             errors.append(str(exc))
+            status = error_status(exc)
     if errors:
-        return _form_page(request, _get(request, doc_id), status_code=400, errors=errors)
+        return _form_page(
+            request, _get(request, doc_id), status_code=status, errors=errors, pay_form=form
+        )
     _rematch_bank(request)
     return RedirectResponse(f"/doklady/{doc_id}", status_code=303)
 
@@ -497,8 +655,10 @@ async def doc_pay(request: Request, doc_id: str) -> Response:
 def doc_unpay(request: Request, doc_id: str) -> Response:
     try:
         _docs(request).unpay(doc_id)
-    except ReceivedError as exc:
-        return _form_page(request, _get(request, doc_id), status_code=400, errors=[str(exc)])
+    except (ReceivedError, LockedYearError) as exc:
+        return _form_page(
+            request, _get(request, doc_id), status_code=error_status(exc), errors=[str(exc)]
+        )
     return RedirectResponse(f"/doklady/{doc_id}", status_code=303)
 
 
@@ -507,8 +667,10 @@ async def doc_link(request: Request, doc_id: str) -> Response:
     form = await request.form()
     try:
         _docs(request).link(doc_id, str(form.get("k", "")).strip())
-    except ReceivedError as exc:
-        return _form_page(request, _get(request, doc_id), status_code=400, errors=[str(exc)])
+    except (ReceivedError, LockedYearError) as exc:
+        return _form_page(
+            request, _get(request, doc_id), status_code=error_status(exc), errors=[str(exc)]
+        )
     log.info("Received document linked to another one of the same payment")
     return RedirectResponse(f"/doklady/{doc_id}?ulozeno=1", status_code=303)
 
@@ -517,8 +679,10 @@ async def doc_link(request: Request, doc_id: str) -> Response:
 def doc_unlink(request: Request, doc_id: str) -> Response:
     try:
         _docs(request).unlink(doc_id)
-    except ReceivedError as exc:
-        return _form_page(request, _get(request, doc_id), status_code=400, errors=[str(exc)])
+    except (ReceivedError, LockedYearError) as exc:
+        return _form_page(
+            request, _get(request, doc_id), status_code=error_status(exc), errors=[str(exc)]
+        )
     return RedirectResponse(f"/doklady/{doc_id}", status_code=303)
 
 
@@ -526,8 +690,10 @@ def doc_unlink(request: Request, doc_id: str) -> Response:
 def doc_discard(request: Request, doc_id: str) -> Response:
     try:
         _docs(request).discard(doc_id)
-    except ReceivedError as exc:
-        return _form_page(request, _get(request, doc_id), status_code=400, errors=[str(exc)])
+    except (ReceivedError, LockedYearError) as exc:
+        return _form_page(
+            request, _get(request, doc_id), status_code=error_status(exc), errors=[str(exc)]
+        )
     return RedirectResponse("/doklady?filtr=kontrola", status_code=303)
 
 

@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Faktury · Daňová evidence{% endblock %}
+{% block title %}Příjmy · Daňová evidence{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1>Vydané faktury {{ year }}</h1>
+  <h1>Příjmy: vydané faktury {{ year }}</h1>
   <a class="button primary" href="/faktury/nova">Nová faktura</a>
 </div>
 <form method="get" action="/faktury" class="filters">
@@ -21,24 +21,38 @@
 </form>
 {% if rows %}
 <div class="table-wrap">
-<table class="list">
+<table class="list cards">
   <thead><tr><th>Číslo</th><th>Odběratel</th><th class="hide-mobile">Splatnost</th><th class="num">Částka</th><th>Stav</th></tr></thead>
   <tbody>
   {% for r in rows %}
     {% set overdue = r.stav in ("vystavena", "odeslana") and r.datum_splatnosti < today %}
     <tr>
-      <td><a href="/faktury/{{ r.cislo }}">{{ r.cislo }}</a></td>
-      <td>{{ contacts[r.kontakt_id].nazev if r.kontakt_id in contacts else "" }}</td>
-      <td class="hide-mobile{{ ' warn' if overdue }}">{{ r.datum_splatnosti | cz_date }}</td>
-      <td class="num">{{ r.castka | czk }}</td>
-      <td><span class="badge badge-{{ "overdue" if overdue else r.stav }}">{{ "po splatnosti" if overdue else r.stav }}</span></td>
+      <td class="c-title"><a href="/faktury/{{ r.cislo }}">{{ r.cislo }}</a></td>
+      <td class="c-wide">{{ contacts[r.kontakt_id].nazev if r.kontakt_id in contacts else "" }}</td>
+      <td class="hide-mobile c-meta{{ ' warn' if overdue }}" data-label="Splatnost">{{ r.datum_splatnosti | cz_date }}</td>
+      <td class="num c-amount">{{ r.castka | czk }}{% if r.stav in ("vystavena", "odeslana") and paid.get(r.cislo) %}<br><span class="muted">zbývá {{ (r.castka - paid[r.cislo]) | czk }}</span>{% endif %}</td>
+      <td class="c-corner"><span class="badge badge-{{ "overdue" if overdue else r.stav }}">{{ "po splatnosti" if overdue else r.stav | invoice_state }}</span></td>
     </tr>
   {% endfor %}
   </tbody>
-  <tfoot><tr><td colspan="2">Celkem bez stornovaných</td><td class="hide-mobile"></td><td class="num"><strong>{{ total | czk }}</strong></td><td></td></tr></tfoot>
+  <tfoot><tr><td colspan="2" class="c-title">Celkem bez stornovaných</td><td class="hide-mobile"></td><td class="num c-amount"><strong>{{ total | czk }}</strong></td><td></td></tr></tfoot>
 </table>
 </div>
 {% else %}
 <p class="empty">Žádné faktury. Novou vystavíte tlačítkem „Nová faktura“.</p>
 {% endif %}
+<section class="card receipts-section" id="uctenky">
+  <h2>Účtenky EET {{ year }}</h2>
+  {% include "uctenky/_nahrat.html" %}
+  <nav class="tabs" aria-label="Účtenky">
+    <a href="/uctenky?filtr=kontrola">Ke kontrole <span class="badge">{{ receipt_queue }}</span></a>
+    <a href="/uctenky?filtr=cekajici">Čeká na platbu <span class="badge">{{ receipt_waiting }}</span></a>
+    <a href="/uctenky?rok={{ year }}">Všechny účtenky</a>
+  </nav>
+  {% if receipts %}
+  {% with rows=receipts %}{% include "uctenky/_tabulka.html" %}{% endwith %}
+  {% else %}
+  <p class="muted">V roce {{ year }} zatím žádné účtenky.</p>
+  {% endif %}
+</section>
 {% endblock %}

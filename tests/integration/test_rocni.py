@@ -42,16 +42,26 @@ def add_asset(client: TestClient, **kw: str) -> str:
 
 
 def test_asset_lifecycle(ready: TestClient) -> None:
-    aid = add_asset(ready)
+    aid = add_asset(ready, datum_porizeni=f"{YEAR - 4}-03-01")
     page = ready.get(f"/majetek/{aid}").text
     assert "33\xa0000,00" in page and "66\xa0750,00" in page  # 11 %, then 22,25 %
-    ready.post(f"/majetek/{aid}/prerusit/{YEAR + 1}", data={"csrf_token": token(ready)})
+    ready.post(f"/majetek/{aid}/prerusit/{YEAR - 3}", data={"csrf_token": token(ready)})
     assert "Obnovit odpisování" in ready.get(f"/majetek/{aid}").text
+    resp = ready.post(
+        f"/majetek/{aid}/vyradit",
+        data={"csrf_token": token(ready), "datum_vyrazeni": f"{YEAR - 1}-06-30"},
+    )
+    assert resp.status_code == 400 and "Vyberte, jak byl majetek vyřazen" in resp.text
     ready.post(
         f"/majetek/{aid}/vyradit",
-        data={"csrf_token": token(ready), "datum_vyrazeni": f"{YEAR + 3}-06-30"},
+        data={
+            "csrf_token": token(ready),
+            "datum_vyrazeni": f"{YEAR - 1}-06-30",
+            "zpusob_vyrazeni": "prodej",
+        },
     )
-    assert "vyřazení (½)" in ready.get(f"/majetek/{aid}").text
+    page = ready.get(f"/majetek/{aid}").text
+    assert "vyřazení (½)" in page and "zbylá zůstatková cena" in page
     assert "Dodávka" in ready.get("/majetek").text
 
 
@@ -131,3 +141,11 @@ def test_locked_year_in_ui(ready: TestClient) -> None:
         },
     )
     assert f"Rok {YEAR} je uzamčený." not in ready.get("/nastaveni").text
+
+
+def test_asset_card_from_document_takes_its_date(client: TestClient) -> None:
+    complete_wizard(client)
+    page = client.get("/majetek/novy?doklad=PD2026-001&nazev=Bruska&cena=95000&datum=2026-03-14")
+    assert 'value="2026-03-14"' in page.text
+    # A broken date in the link falls back to today rather than failing.
+    assert client.get("/majetek/novy?datum=x").status_code == 200

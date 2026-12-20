@@ -17,8 +17,9 @@
   <link rel="stylesheet" href="/static/css/app.css">
   <link rel="stylesheet" href="/branding/theme.css">
   <script src="/static/vendor/htmx.min.js" defer></script>
+  <script src="/static/js/app.js" defer></script>
 </head>
-<body hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'>
+<body hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'{% if replace_url %} data-replace-url="{{ replace_url }}"{% endif %}>
   <header class="topbar">
     <a class="brand" href="/">
       {% if has_logo %}<img src="/branding/logo" alt="" class="brand-logo">{% endif %}
@@ -26,14 +27,15 @@
     </a>
     {% if logged_in %}
     <nav class="nav" aria-label="Hlavní menu">
-      <a href="/">Přehled</a>
-      <a href="/faktury">Faktury</a>
-      <a href="/doklady">Doklady</a>
-      <a href="/denik">Deník</a>
-      <a href="/banka">Banka</a>
-      <a href="/zakazky">Zakázky</a>
-      <a href="/kontakty">Kontakty</a>
-      <a href="/nastaveni">Nastavení</a>
+      {% set section = nav_section(request.url.path) %}
+      <a href="/"{% if section == "/" %} aria-current="page"{% endif %}>Přehled</a>
+      <a href="/faktury"{% if section == "/faktury" %} aria-current="page"{% endif %}>Příjmy</a>
+      <a href="/doklady"{% if section == "/doklady" %} aria-current="page"{% endif %}>Výdaje</a>
+      <a href="/denik"{% if section == "/denik" %} aria-current="page"{% endif %}>Deník</a>
+      <a href="/banka"{% if section == "/banka" %} aria-current="page"{% endif %}>Banka</a>
+      <a href="/zakazky"{% if section == "/zakazky" %} aria-current="page"{% endif %}>Zakázky</a>
+      <a href="/kontakty"{% if section == "/kontakty" %} aria-current="page"{% endif %}>Kontakty</a>
+      <a href="/nastaveni"{% if section == "/nastaveni" %} aria-current="page"{% endif %}>Nastavení</a>
       <form method="post" action="/odhlaseni" class="inline">
         <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
         <button type="submit" class="link">Odhlásit</button>

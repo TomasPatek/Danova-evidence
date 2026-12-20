@@ -21,7 +21,7 @@
       </tbody>
     </table>
     </div>
-    <p class="muted">Odpisy se zaokrouhlují na celé koruny nahoru. V roce vyřazení se uplatní polovina ročního odpisu. Pravidla ověřte s daňovým poradcem.</p>
+    <p class="muted">Odpisy se zaokrouhlují na celé koruny nahoru. V roce vyřazení se uplatní polovina ročního odpisu a při prodeji nebo likvidaci i zbylá zůstatková cena{% if a.datum_vyrazeni %} ({{ remaining | czk }}){% endif %}. Pravidla ověřte s daňovým poradcem.</p>
   </section>
   <section class="card">
     <h2>Údaje</h2>
@@ -33,6 +33,9 @@
     <form method="post" action="/majetek/{{ a.id }}/vyradit" class="inline-form">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
       <label>Datum vyřazení <input type="date" name="datum_vyrazeni" value="{{ v.datum_vyrazeni or '' }}"></label>
+      <label>Způsob <select name="zpusob_vyrazeni">
+        {% for d in disposals %}<option value="{{ d.value }}" {{ 'selected' if (v.zpusob_vyrazeni or 'prodej') == d.value }}>{{ {"prodej": "prodej", "likvidace": "likvidace", "jiný": "jinak (dar, škoda, osobní užívání)"}[d.value] }}</option>{% endfor %}
+      </select></label>
       <button type="submit">{{ "Změnit vyřazení" if a.datum_vyrazeni else "Vyřadit" }}</button>
     </form>
   </section>

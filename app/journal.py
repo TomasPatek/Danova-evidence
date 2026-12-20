@@ -17,10 +17,20 @@ from pathlib import Path
 
 from app.config import FirmaConfig
 from app.ingest.files import FileKind, UploadError, detect
-from app.money import ZERO, parse_csv_amount, round_money, sum_money
+from app.jobs import ZAKAZKY_SCHEMA
+from app.money import (
+    ZERO,
+    format_display_amount,
+    max_amount_message,
+    over_max,
+    parse_csv_amount,
+    round_money,
+    sum_money,
+)
 from app.storage import Record, Storage
 from app.storage.atomic import atomic_write_bytes, file_lock
 from app.storage.csvformat import Column, ColumnKind, TableSchema
+from app.storage.store import LockedYearError
 from app.tax.categories import Direction, categories, category
 
 # Transit columns of ET 328: the counterpart of a transfer between cash and bank.
@@ -56,11 +66,15 @@ DENIK_SCHEMA = TableSchema(
                 "Číslo dokladu ve sloupci *b* ET 328: u účtu kód transakce z notifikace banky, "
                 "bez něj číslo faktury nebo přijatého dokladu, "
                 "u hotovosti příjmový `PPD1/27…` nebo výdajový `VPD1/27…` pokladní doklad "
-                "(číslo/dvojčíslí roku), "
+                "(číslo/dvojčíslí roku), u tržby z účtenky EET v hotovosti číslo účtenky "
+                "(`EJ…`), "
                 "u bankovního pohybu bez dokladu `B1…`."
             ),
         ),
-        Column("doklad_id", description="Vazba na vydanou fakturu nebo přijatý doklad."),
+        Column(
+            "doklad_id",
+            description="Vazba na vydanou fakturu, přijatý doklad nebo účtenku EET (`U…`).",
+        ),
         Column("popis", description="Text zápisu (sloupec *c* ET 328)."),
         Column("smer", description="`příjem` nebo `výdaj` (z pohledu pokladny nebo účtu)."),
         Column("castka", ColumnKind.MONEY, "Částka, vždy kladná."),
@@ -92,7 +106,7 @@ DENIK_SCHEMA = TableSchema(
 )
 
 ATTACHMENT_DIR = "pokladna"
-_ENTRY_ID_RE = re.compile(r"^D(\d{4})-\d+$")
+_ENTRY_ID_RE = re.compile(r"^D([0-9]{4})-[0-9]+$")
 
 
 def attachment_kind(data: bytes) -> FileKind:
@@ -126,9 +140,20 @@ class EntryDraft:
     poznamka: str = ""
     # Bank "Kód transakce" (Air Bank notification); becomes the document number of bank rows.
     kod_transakce: str = ""
+    # Number shown in column b instead of ``doklad_id`` (internal number of a received document).
+    cislo_dokladu: str = ""
+    # ``cislo_dokladu`` is the document's own number also for a cash row (an EET receipt
+    # number instead of a PPD voucher); a bank row still prefers the transaction code.
+    own_number: bool = False
 
 
 _TRANSACTION_CODE_RE = re.compile(r"[\w./-]{1,40}")
+# Number of a receipt issued in MOJE eet (EET 2.0), e.g. ``EJ100200_00001/2027``.
+_RECEIPT_NUMBER_RE = re.compile(r"EJ[0-9]+_[0-9]+/[0-9]{4}")
+
+
+def is_receipt_number(text: object) -> bool:
+    return bool(_RECEIPT_NUMBER_RE.fullmatch(str(text or "")))
 
 
 @dataclass
@@ -162,7 +187,9 @@ class EtReport:
         income_ok = t[8] == sum_money(t[c] for c in range(9, 14))
         expense_ok = t[14] == sum_money(t[c] for c in range(15, 24))
         movements = t[1] - t[2] + t[4] - t[5] + t[6] - t[7]
-        return income_ok and expense_ok and movements - t[8] + t[14] == ZERO
+        # Both halves of every cash <-> bank transfer must be there.
+        transit_ok = t[TRANSIT_INCOME] == t[TRANSIT_EXPENSE]
+        return income_ok and expense_ok and transit_ok and movements - t[8] + t[14] == ZERO
 
     @property
     def taxable_income(self) -> Decimal:
@@ -177,6 +204,21 @@ class EtReport:
         return self.taxable_income - self.deductible_expenses
 
 
+@dataclass(frozen=True)
+class CashShortfall:
+    """The cash desk would go negative: first day it happens and by how much."""
+
+    datum: date
+    chybi: Decimal
+
+    def message(self) -> str:
+        d = self.datum
+        return (
+            f"Pokladna by k {d.day}. {d.month}. {d.year} byla v minusu o "
+            f"{format_display_amount(self.chybi)}. Chybí příjem nebo vklad?"
+        )
+
+
 ET_COLUMNS = tuple(range(1, 24))
 
 
@@ -185,7 +227,7 @@ def _empty_columns() -> dict[int, Decimal]:
 
 
 def _id_seq(entry_id: str) -> int:
-    m = re.match(r"^D\d{4}-(\d+)$", entry_id)
+    m = re.match(r"^D[0-9]{4}-([0-9]+)$", entry_id)
     return int(m.group(1)) if m else 0
 
 
@@ -239,7 +281,7 @@ class Journal:
             for p in data.iterdir():
                 if (
                     p.is_dir()
-                    and re.fullmatch(r"\d{4}", p.name)
+                    and re.fullmatch(r"[0-9]{4}", p.name)
                     and (p / DENIK_SCHEMA.name).exists()
                 ):
                     found.add(int(p.name))
@@ -258,6 +300,8 @@ class Journal:
             )
         if d.castka <= ZERO:
             raise JournalError("Částka musí být kladná.")
+        if over_max(d.castka):
+            raise JournalError(max_amount_message("Částka"))
         if d.smer not in (Direction.INCOME, Direction.EXPENSE):
             raise JournalError("Směr musí být příjem nebo výdaj.")
         allowed = {c.column for c in categories(Direction(d.smer))}
@@ -279,24 +323,34 @@ class Journal:
 
     @staticmethod
     def _number(rows: list[Record], d: EntryDraft) -> str:
-        """Cash vouchers ``PPD1/27`` / ``VPD1/27`` per year; bank rows without document ``B1``."""
+        """Cash vouchers ``PPD1/27`` / ``VPD1/27`` per year; bank rows without document ``B1``.
+
+        A cash row of a document with its own number (``own_number``, an EET receipt) keeps
+        that number; the PPD/VPD series of the other rows is not affected.
+        """
+        if d.ucet is Account.CASH and d.own_number and d.cislo_dokladu.strip():
+            return d.cislo_dokladu.strip()
         if d.ucet is Account.CASH:
             prefix = "PPD" if d.smer == Direction.INCOME else "VPD"
             suffix = f"/{d.datum.year % 100:02d}"
         elif d.kod_transakce.strip():
             return d.kod_transakce.strip()
-        elif d.doklad_id:
-            return d.doklad_id
+        elif d.cislo_dokladu.strip() or d.doklad_id:
+            return d.cislo_dokladu.strip() or d.doklad_id
         else:
             prefix, suffix = "B", ""
-        pattern = re.compile(rf"{prefix}(\d+){re.escape(suffix)}")
+        pattern = re.compile(rf"{prefix}([0-9]+){re.escape(suffix)}")
         used = [int(m.group(1)) for r in rows if (m := pattern.fullmatch(r["cislo_dokladu"]))]
         return f"{prefix}{max(used, default=0) + 1}{suffix}"
 
     def _record(self, rows: list[Record], d: EntryDraft, year: int) -> Record:
         transit = d.kategorie in (TRANSIT_INCOME, TRANSIT_EXPENSE)
+        # Ids of deleted rows are not reused: a bank movement may still name them.
+        used = {r["id"] for r in rows} | self.storage.audit.created_ids(
+            f"{year}/{DENIK_SCHEMA.name}"
+        )
         return {
-            "id": f"D{year}-{max((_id_seq(r['id']) for r in rows), default=0) + 1:04d}",
+            "id": f"D{year}-{max((_id_seq(i) for i in used), default=0) + 1:04d}",
             "datum_uhrady": d.datum,
             "cislo_dokladu": self._number(rows, d),
             "doklad_id": d.doklad_id,
@@ -314,6 +368,12 @@ class Journal:
 
     def add(self, d: EntryDraft) -> Record:
         self._validate(d)
+        if d.kategorie in (TRANSIT_INCOME, TRANSIT_EXPENSE):
+            raise JournalError(
+                "Převod mezi pokladnou a účtem zapište přes Převod, ať vzniknou obě strany."
+            )
+        if d.zakazka_id and self.storage.table(ZAKAZKY_SCHEMA).get(d.zakazka_id) is None:
+            raise JournalError("Zakázka neexistuje.")
         year = d.datum.year
         table = self.storage.table(DENIK_SCHEMA, year)
         return table.insert(lambda rows: self._record(rows, d, year))
@@ -360,7 +420,7 @@ class Journal:
 
     def set_number(self, entry_id: str, number: str) -> Record:
         """Replace the document number of a bank row (e.g. with the transaction code)."""
-        m = re.match(r"^D(\d{4})-\d+$", entry_id)
+        m = re.match(r"^D([0-9]{4})-[0-9]+$", entry_id)
         if not m or not _TRANSACTION_CODE_RE.fullmatch(number):
             raise JournalError("Neplatný zápis nebo číslo dokladu.")
         return self.storage.table(DENIK_SCHEMA, int(m.group(1))).update(
@@ -376,13 +436,15 @@ class Journal:
         entry = self.get(entry_id)
         if entry["ucet"] != Account.CASH:
             raise JournalError("Číslo pokladního dokladu jde opravit jen u zápisu v pokladně.")
+        if is_receipt_number(entry["cislo_dokladu"]):
+            raise JournalError("Zápis z účtenky EET má jako číslo dokladu číslo účtenky.")
         income = entry["smer"] == Direction.INCOME
         prefix = "PPD" if income else "VPD"
         year = entry["datum_uhrady"].year % 100
         text = re.sub(r"\s+", "", typed).upper()
-        if text.isdigit():
+        if text.isascii() and text.isdigit():
             text = f"{prefix}{text}/{year:02d}"
-        m = re.fullmatch(r"(PPD|VPD)([1-9]\d{0,4})/(\d{2})", text)
+        m = re.fullmatch(r"(PPD|VPD)([1-9][0-9]{0,4})/([0-9]{2})", text)
         if not m:
             raise JournalError(f"Zadejte číslo ve tvaru {prefix}1/{year:02d}.")
         if m.group(1) != prefix:
@@ -400,16 +462,94 @@ class Journal:
             entry_id, {"cislo_dokladu": text}
         )
 
+    def transfer_pair(self, entry: Record) -> Record | None:
+        """The other half of a cash <-> bank transfer.
+
+        ``transfer`` writes the outgoing half (column 6) and right after it the incoming
+        half (column 7), so the pair of column 6 is the next row and the pair of column 7
+        the previous one. Two equal transfers on one day are never mixed up this way.
+        """
+        if entry["kategorie"] not in (TRANSIT_INCOME, TRANSIT_EXPENSE):
+            return None
+        outgoing = entry["kategorie"] == TRANSIT_INCOME
+        want_seq = _id_seq(entry["id"]) + (1 if outgoing else -1)
+        want_col = TRANSIT_EXPENSE if outgoing else TRANSIT_INCOME
+        year = entry["datum_uhrady"].year
+        for row in self.storage.table(DENIK_SCHEMA, year).all():
+            if (
+                _id_seq(row["id"]) == want_seq
+                and row["kategorie"] == want_col
+                and row["datum_uhrady"] == entry["datum_uhrady"]
+                and row["castka"] == entry["castka"]
+                and row["popis"] == entry["popis"]
+                and row["ucet"] != entry["ucet"]
+            ):
+                return row
+        return None
+
+    def bank_movements_of(self, entry_ids: set[str]) -> list[tuple[int, Record]]:
+        """Matched bank movements that point at any of ``entry_ids``."""
+        from app.banks.book import BANKA_SCHEMA, MatchState  # the bank book imports this module
+
+        years = {int(i[1:5]) for i in entry_ids if _ENTRY_ID_RE.match(i)}
+        found: list[tuple[int, Record]] = []
+        for year in sorted({y + d for y in years for d in (-1, 0, 1)}):
+            if not (self.storage.data_dir / str(year) / BANKA_SCHEMA.name).exists():
+                continue
+            for m in self.storage.table(BANKA_SCHEMA, year).all():
+                linked = set(filter(None, m["denik_id"].split(",")))
+                if m["stav"] == MatchState.MATCHED and linked & entry_ids:
+                    found.append((year, m))
+        return found
+
     def delete(self, entry_id: str) -> None:
-        m = re.match(r"^D(\d{4})-\d+$", entry_id)
+        """Remove a row; a transfer loses both halves, a bank movement its pairing."""
+        m = re.match(r"^D([0-9]{4})-[0-9]+$", entry_id)
         if not m:
             raise JournalError("Neplatný zápis.")
         table = self.storage.table(DENIK_SCHEMA, int(m.group(1)))
         row = table.get(entry_id)
-        table.delete(entry_id)
-        path = self.attachment_path(row) if row else None
-        if path is not None:
-            path.unlink(missing_ok=True)
+        if row is None:
+            return
+        rows = [row]
+        pair = self.transfer_pair(row)
+        if pair is not None:
+            rows.append(pair)
+        ids = {r["id"] for r in rows}
+        movements = self.bank_movements_of(ids)
+        # Check the year lock first, so nothing is half done.
+        for year in {int(m.group(1))} | {y for y, _ in movements}:
+            if self.storage.is_locked(year):
+                raise LockedYearError(year)
+        for r in rows:
+            table.delete(r["id"])
+            path = self.attachment_path(r)
+            if path is not None:
+                path.unlink(missing_ok=True)
+        if movements:
+            from app.banks.book import BANKA_SCHEMA, MatchState
+
+            for year, mv in movements:
+                self.storage.table(BANKA_SCHEMA, year).update(
+                    mv["id"],
+                    {
+                        "stav": MatchState.OPEN.value,
+                        "parovani": "",
+                        "denik_id": "",
+                        "poznamka": "",
+                    },
+                )
+
+    def set_job(self, doklad_id: str, zakazka_id: str) -> None:
+        """Move the cash book rows of a document to another job."""
+        rows = [r for r in self.for_document(doklad_id) if r["zakazka_id"] != zakazka_id]
+        for year in {r["datum_uhrady"].year for r in rows}:
+            if self.storage.is_locked(year):
+                raise LockedYearError(year)
+        for r in rows:
+            self.storage.table(DENIK_SCHEMA, r["datum_uhrady"].year).update(
+                r["id"], {"zakazka_id": zakazka_id}
+            )
 
     # -- attachments (photo of a cash document) ------------------------------------
 
@@ -464,21 +604,67 @@ class Journal:
             path.unlink(missing_ok=True)
         return record
 
-    def remove_for_document(self, doklad_id: str) -> None:
-        for r in self.for_document(doklad_id):
+    def remove_for_document(self, doklad_id: str, only: set[str] | None = None) -> None:
+        """Remove the rows of a document (or just those in ``only``)."""
+        rows = [r for r in self.for_document(doklad_id) if only is None or r["id"] in only]
+        for year in {r["datum_uhrady"].year for r in rows}:
+            if self.storage.is_locked(year):
+                raise LockedYearError(year)
+        for r in rows:
             self.delete(r["id"])
+
+    def cash_shortfall(
+        self, when: date, amount: Decimal, exclude: set[str] | frozenset[str] = frozenset()
+    ) -> CashShortfall | None:
+        """Would taking ``amount`` out of the cash desk on ``when`` make its balance negative?
+
+        The outflow is placed after everything else of that day (like a new row) and the
+        running balance is followed to the last row of the book, so an expense dated back
+        that leaves a later expense uncovered is found too. Rows in ``exclude`` (the ones an
+        edit replaces) do not count. Only a warning for the user; nothing is refused.
+        """
+        start = self.start
+        if start is None or when < start or amount <= ZERO:
+            return None
+        balance, _ = self.opening_config()
+        placed = False
+        for year in sorted({*self.years(), when.year}):
+            for r in self.entries(year):
+                day: date = r["datum_uhrady"]
+                if not placed and day > when:
+                    placed = True
+                    balance -= amount
+                    if balance < ZERO:
+                        return CashShortfall(when, -balance)
+                if r["id"] in exclude or r["ucet"] != Account.CASH:
+                    continue
+                balance += r["castka"] if r["smer"] == Direction.INCOME else -r["castka"]
+                if placed and balance < ZERO:
+                    return CashShortfall(day, -balance)
+        if not placed:
+            balance -= amount
+            if balance < ZERO:
+                return CashShortfall(when, -balance)
+        return None
 
     # -- ET 328 ------------------------------------------------------------------
 
     def _opening(self, year: int) -> tuple[Decimal, Decimal]:
+        """Balances at the start of ``year``: the configured ones carried year by year."""
+        cash, bank = self.opening_config()
         start = self.start
-        if start is None or year <= start.year:
-            return self.opening_config()
-        prev = self.et_report(year - 1)
-        return prev.closing_cash, prev.closing_bank
+        if start is None:
+            return cash, bank
+        for y in range(start.year, year):  # a loop, not recursion: any distance is fine
+            prev = self._report(y, cash, bank)
+            cash, bank = prev.closing_cash, prev.closing_bank
+        return cash, bank
 
     def et_report(self, year: int) -> EtReport:
         cash, bank = self._opening(year)
+        return self._report(year, cash, bank)
+
+    def _report(self, year: int, cash: Decimal, bank: Decimal) -> EtReport:
         report = EtReport(year=year, opening_cash=cash, opening_bank=bank)
         totals = _empty_columns()
         balance = cash

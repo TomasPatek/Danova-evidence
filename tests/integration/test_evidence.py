@@ -127,14 +127,17 @@ def test_pay_later_and_undo(ready: TestClient) -> None:
     doc_id = location.rsplit("/", 1)[1]
     ready.post(location, data=confirm_data(ready))
     assert "Nezaplacené" in ready.get("/").text
-    resp = ready.post(
-        f"/doklady/{doc_id}/uhradit",
-        data={
-            "csrf_token": token(ready),
-            "datum_uhrady": TODAY.isoformat(),
-            "zpusob_uhrady": "hotovost",
-        },
-    )
+    pay = {
+        "csrf_token": token(ready),
+        "datum_uhrady": TODAY.isoformat(),
+        "zpusob_uhrady": "hotovost",
+    }
+    # 1 500 Kč in cash with 1 000 Kč in the cash desk: a warning first, nothing written.
+    resp = ready.post(f"/doklady/{doc_id}/uhradit", data=pay)
+    assert resp.status_code == 400
+    assert "byla v minusu o 500,00\xa0Kč" in resp.text and "Přesto uložit" in resp.text
+    assert "VPD" not in ready.get("/denik").text
+    resp = ready.post(f"/doklady/{doc_id}/uhradit", data={**pay, "pokladna_minus": "1"})
     assert resp.status_code == 303
     journal = ready.get("/denik").text
     assert f"VPD1/{TODAY:%y}" in journal
@@ -204,12 +207,39 @@ def test_job_counts_a_linked_document_once(ready: TestClient) -> None:
     paid["zpusob_uhrady"] = "karta"
     assert ready.post(f"/doklady/{first}", data=paid).status_code == 303
     second = upload(ready, "faktura-radky.pdf").rsplit("/", 1)[1]
-    resp = ready.post(f"/doklady/{second}", data=confirm_data(ready, castka="600", **supplier))
+    # The same file again: confirmed as not a duplicate, it joins the first payment.
+    data = confirm_data(ready, castka="600", neni_duplicita="1", **supplier)
+    resp = ready.post(f"/doklady/{second}", data=data)
     assert resp.status_code == 303, resp.text
     page = ready.get(f"/zakazky/{jid}").text
     assert "nezapočítává se" in page
     assert "3\xa0500,00" in page  # 4 100 invoiced - 600 costs, the final invoice not twice
     assert "nakoupený po poslední faktuře" not in page
+
+
+def test_job_counts_expense_written_straight_into_cash_book(ready: TestClient) -> None:
+    cid = new_contact(ready)
+    jid = new_job(ready, cid)
+    issue(ready, cid, jid)
+    resp = ready.post(
+        "/denik/novy",
+        data={
+            "csrf_token": token(ready),
+            "smer": "výdaj",
+            "ucet": "hotovost",
+            "datum": TODAY.isoformat(),
+            "castka": "250",
+            "kategorie": "15",
+            "popis": "Šrouby za hotové",
+            "zpusob_uhrady": "hotovost",
+            "zakazka_id": jid,
+            "poznamka": "",
+        },
+    )
+    assert resp.status_code == 303
+    page = ready.get(f"/zakazky/{jid}").text
+    assert "Šrouby za hotové" in page
+    assert "3\xa0850,00" in page  # 4 100 invoiced - 250 paid in cash
 
 
 # -- cash book ------------------------------------------------------------------------
@@ -453,7 +483,8 @@ def test_second_document_of_one_payment_is_linked(ready: TestClient) -> None:
     # The test company's own account is the one on the fixture, so it is not read:
     # typed in at confirmation, it links the document all the same.
     second = upload(ready, "faktura-radky.pdf").rsplit("/", 1)[1]
-    resp = ready.post(f"/doklady/{second}", data=confirm_data(ready, uhrazeno="1", **supplier))
+    data = confirm_data(ready, uhrazeno="1", neni_duplicita="1", **supplier)
+    resp = ready.post(f"/doklady/{second}", data=data)
     assert resp.status_code == 303, resp.text
     page = ready.get(f"/doklady/{second}").text
     assert "patří ke stejné platbě jako" in page and f'href="/doklady/{first}"' in page
@@ -472,3 +503,71 @@ def test_second_document_of_one_payment_is_linked(ready: TestClient) -> None:
     resp = ready.post(f"/doklady/{second}/navazat", data={"csrf_token": token(ready), "k": first})
     assert resp.status_code == 303
     assert "patří ke stejné platbě jako" in ready.get(f"/doklady/{second}").text
+
+
+# -- partial payments, odd years (audit 2026-12) ----------------------------------------
+
+
+def test_partial_payment_by_hand_is_visible(ready: TestClient) -> None:
+    cid = new_contact(ready)
+    cislo = issue(ready, cid)  # 4 100 Kč
+    resp = ready.post(
+        f"/faktury/{cislo}/uhrazena",
+        data={
+            "csrf_token": token(ready),
+            "datum_uhrady": TODAY.isoformat(),
+            "zpusob_uhrady": "hotovost",
+            "castka": "1 000",
+        },
+    )
+    assert resp.status_code == 303
+    page = ready.get(f"/faktury/{cislo}").text
+    assert "Zaplaceno <strong>1\xa0000,00\xa0Kč</strong>" in page
+    assert "zbývá <strong>3\xa0100,00\xa0Kč</strong>" in page
+    assert "Zrušit úhradu" in page and "Stornovat ji jde až po zrušení úhrady" in page
+    assert "3\xa0100,00" in ready.get("/").text  # dashboard: only the rest is owed
+    assert "zbývá 3\xa0100,00" in ready.get("/faktury").text
+    ready.post(f"/faktury/{cislo}/neuhrazena", data={"csrf_token": token(ready)})
+    assert "Zaplaceno" not in ready.get(f"/faktury/{cislo}").text
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/faktury/00010001",
+        "/doklady/PD0001-001",
+        "/banka/BP0001-0001/parovat",
+        "/faktury?rok=²",
+        "/denik?rok=²&mesic=²",
+        "/denik?rok=2100",
+        "/prehledy?rok=9999",
+        "/prehledy/9999.md",
+    ],
+)
+def test_odd_years_never_give_server_error(ready: TestClient, path: str) -> None:
+    resp = ready.get(path)
+    assert resp.status_code in (200, 303, 404, 405), (path, resp.status_code)
+
+
+def test_evidence_start_must_be_sensible(ready: TestClient) -> None:
+    for start in ("0001-01-01", "1999-12-31", f"{TODAY.year + 2}-01-01"):
+        resp = ready.post(
+            "/pruvodce/evidence",
+            data={"csrf_token": token(ready), "zacatek": start, "hotovost": "0", "banka": "0"},
+        )
+        assert resp.status_code == 400, start
+    assert ready.get("/denik").status_code == 200
+
+
+def test_evidence_settings_of_locked_year_cannot_change(ready: TestClient) -> None:
+    ready.post("/nastaveni/zamek", data={"csrf_token": token(ready), "rok": "2026"})
+    resp = ready.post(
+        "/pruvodce/evidence",
+        data={
+            "csrf_token": token(ready),
+            "zacatek": "2026-01-01",
+            "hotovost": "5000",
+            "banka": "50000",
+        },
+    )
+    assert resp.status_code == 400 and "uzamčený" in resp.text

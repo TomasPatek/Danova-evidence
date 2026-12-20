@@ -4,6 +4,7 @@
     <tr><td>Příjmy z podnikání (sloupce 9 + 10)</td><td class="num">{{ r.income | czk }}</td></tr>
     <tr><td>Výdaje (sloupce 15–19)</td><td class="num">{{ r.expenses | czk }}</td></tr>
     <tr><td>Daňové odpisy majetku</td><td class="num">{{ r.depreciation | czk }}</td></tr>
+    {% if r.remaining_value %}<tr><td>Zůstatková cena prodaného a zlikvidovaného majetku</td><td class="num">{{ r.remaining_value | czk }}</td></tr>{% endif %}
     <tr><td>Výdaje celkem včetně odpisů</td><td class="num">{{ r.expenses_with_depreciation | czk }}</td></tr>
     <tr class="total"><td>Dílčí základ daně (§ 7)</td><td class="num">{{ r.tax_base | czk }}</td></tr>
   </tbody>
@@ -26,18 +27,22 @@
 </table>
 <p>Příjmy neovlivňující základ daně (11–13): {{ r.not_affecting_income | czk }} · výdaje neovlivňující základ daně (20–23): {{ r.not_affecting_expenses | czk }}</p>
 <h2>Pohledávky k 31. 12. {{ r.year }}</h2>
-{% if r.receivables %}<table class="list"><thead><tr><th>Faktura</th><th>Splatnost</th><th class="num">Částka</th></tr></thead><tbody>
-{% for i in r.receivables %}<tr><td>{{ i.cislo }}</td><td>{{ i.datum_splatnosti.strftime("%d. %m. %Y") }}</td><td class="num">{{ i.castka | czk }}</td></tr>{% endfor %}
-</tbody></table>{% else %}<p>Žádné neuhrazené vydané faktury.</p>{% endif %}
+{% if r.receivables %}<div class="table-wrap"><table class="list"><thead><tr><th>Faktura</th><th>Splatnost</th><th class="num">Zbývá uhradit</th></tr></thead><tbody>
+{% for i in r.receivables %}<tr><td>{{ i.cislo }}</td><td>{{ i.datum_splatnosti.strftime("%d. %m. %Y") }}</td><td class="num">{{ i.zbyva | czk }}{% if i.zbyva != i.castka %} <span class="muted">z {{ i.castka | czk }}</span>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p>Žádné neuhrazené vydané faktury.</p>{% endif %}
 <h2>Závazky k 31. 12. {{ r.year }}</h2>
-{% if r.payables %}<table class="list"><thead><tr><th>Doklad</th><th>Dodavatel</th><th class="num">Částka</th></tr></thead><tbody>
+{% if r.payables %}<div class="table-wrap"><table class="list"><thead><tr><th>Doklad</th><th>Dodavatel</th><th class="num">Částka</th></tr></thead><tbody>
 {% for d in r.payables %}<tr><td>{{ d.id }}</td><td>{{ d.dodavatel_nazev }}</td><td class="num">{{ d.castka | czk }}</td></tr>{% endfor %}
-</tbody></table>{% else %}<p>Žádné neuhrazené přijaté doklady.</p>{% endif %}
+</tbody></table></div>{% else %}<p>Žádné neuhrazené přijaté doklady.</p>{% endif %}
 <h2>Majetek a odpisy</h2>
-{% if r.assets %}<table class="list"><thead><tr><th>Majetek</th><th>Skupina</th><th class="num">Odpis</th></tr></thead><tbody>
+{% if r.assets %}<div class="table-wrap"><table class="list"><thead><tr><th>Majetek</th><th>Skupina</th><th class="num">Odpis</th></tr></thead><tbody>
 {% for a, amount in r.assets %}<tr><td>{{ a.nazev }}</td><td>{{ a.odpisova_skupina }} ({{ a.zpusob_odpisu }})</td><td class="num">{{ amount | czk }}</td></tr>{% endfor %}
-</tbody></table>{% else %}<p>Žádný odpisovaný majetek.</p>{% endif %}
+</tbody></table></div>{% else %}<p>Žádný odpisovaný majetek.</p>{% endif %}
+{% if r.disposals %}<div class="table-wrap"><table class="list"><thead><tr><th>Vyřazený majetek</th><th>Datum a způsob</th><th class="num">Zůstatková cena ve výdajích</th></tr></thead><tbody>
+{% for a, amount in r.disposals %}<tr><td>{{ a.nazev }}</td><td>{{ a.datum_vyrazeni.strftime("%d. %m. %Y") }} ({{ a.zpusob_vyrazeni or "jiný" }})</td><td class="num">{{ amount | czk }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="muted">Zůstatková cena je výdajem jen při prodeji a likvidaci (§ 24 odst. 2 písm. b) ZDP). U daru, škody nebo převodu do osobního užívání se automaticky neuplatní; škodu ověřte s daňovým poradcem.</p>{% endif %}
 <h2>Zakázky (podle úhrad v roce)</h2>
-{% if r.jobs %}<table class="list"><thead><tr><th>Zakázka</th><th class="num">Příjmy</th><th class="num">Náklady</th><th class="num">Rozdíl</th></tr></thead><tbody>
-{% for j in r.jobs %}<tr><td>{{ j.id }} {{ j.nazev }}</td><td class="num">{{ j.prijmy | czk }}</td><td class="num">{{ j.naklady | czk }}</td><td class="num">{{ j.rozdil | czk }}</td></tr>{% endfor %}
-</tbody></table>{% else %}<p>Žádné zakázky s platbami.</p>{% endif %}
+{% if r.jobs %}<div class="table-wrap"><table class="list cards"><thead><tr><th>Zakázka</th><th class="num">Příjmy</th><th class="num">Náklady</th><th class="num">Rozdíl</th></tr></thead><tbody>
+{% for j in r.jobs %}<tr><td class="c-wide">{{ j.id }} {{ j.nazev }}</td><td class="num c-line" data-label="Příjmy">{{ j.prijmy | czk }}</td><td class="num c-line" data-label="Náklady">{{ j.naklady | czk }}</td><td class="num c-line" data-label="Rozdíl">{{ j.rozdil | czk }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p>Žádné zakázky s platbami.</p>{% endif %}

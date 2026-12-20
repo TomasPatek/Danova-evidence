@@ -62,6 +62,7 @@ def storage(tmp_path: Path) -> Storage:
             "datum_zalozeni": date(2026, 1, 2),
             "datum_dokonceni": None,
             "poznamka": "",
+            "stav_prace": "",
         }
     )
     return s
@@ -161,7 +162,7 @@ def test_overpayment_is_suggested(book: BankBook, storage: Storage, firma: Firma
     cislo = invoice(storage, firma)
     rec, _ = book.import_movement(movement(vs=cislo, castka=D("4200.00")))
     (cand,) = book.candidates(rec)
-    assert "přeplatek 100.00" in cand.note
+    assert "přeplatek 100,00" in cand.note
     book.match(rec["id"], "faktura", cislo)
     assert Journal(storage, firma).for_document(cislo)[0]["castka"] == D("4200.00")
 
@@ -252,7 +253,9 @@ def test_card_payment_attaches_code_to_paid_document(
         datum_uhrady=date(2026, 10, 10),
     )
     journal = Journal(storage, firma)
-    assert journal.for_document(doc_id)[0]["cislo_dokladu"] == doc_id
+    number = ReceivedDocs(storage, firma).require(doc_id)["interni_cislo"]
+    assert number.startswith("V2026-")
+    assert journal.for_document(doc_id)[0]["cislo_dokladu"] == number
     rec, _ = book.import_movement(
         movement(
             smer=Direction.OUT,
@@ -270,7 +273,7 @@ def test_card_payment_attaches_code_to_paid_document(
     (row,) = journal.for_document(doc_id)
     assert row["cislo_dokladu"] == "900000000002"
     book.unmatch(rec["id"])
-    assert journal.for_document(doc_id)[0]["cislo_dokladu"] == doc_id
+    assert journal.for_document(doc_id)[0]["cislo_dokladu"] == number
     assert ReceivedDocs(storage, firma).get(doc_id)["stav"] == "uhrazen"  # type: ignore[index]
 
 
@@ -419,3 +422,122 @@ def test_document_paired_with_bank_cannot_be_linked(
     book.match(rec["id"], "doklad", second)
     with pytest.raises(ReceivedError, match="spárovaný"):
         ReceivedDocs(storage, firma).link(second, first)
+
+
+# -- undoing one of several payments --------------------------------------------------
+
+
+def _two_partial_payments(book: BankBook, storage: Storage, firma: FirmaConfig) -> tuple:
+    cislo = invoice(storage, firma)
+    a, _ = book.import_movement(movement(vs=cislo, castka=D("2000.00"), kod_transakce="A1"))
+    b, _ = book.import_movement(movement(vs=cislo, castka=D("2100.00"), kod_transakce="B2"))
+    book.match(a["id"], "faktura", cislo)
+    book.match(b["id"], "faktura", cislo)
+    return cislo, a["id"], b["id"]
+
+
+def test_unmatch_removes_only_that_payment(
+    book: BankBook, storage: Storage, firma: FirmaConfig
+) -> None:
+    cislo, a, b = _two_partial_payments(book, storage, firma)
+    svc = InvoiceService(storage, firma)
+    assert svc.get(cislo)["stav"] == "uhrazena"  # type: ignore[index]
+    book.unmatch(a)
+    (row,) = Journal(storage, firma).for_document(cislo)
+    assert row["cislo_dokladu"] == "B2"
+    assert book.get(b)["denik_id"] == row["id"] and book.get(b)["stav"] == "spárováno"
+    inv = svc.get(cislo)
+    assert inv["stav"] == "vystavena" and inv["datum_uhrady"] is None  # type: ignore[index]
+    assert svc.remaining(inv) == D("2000.00")  # type: ignore[arg-type]
+    book.unmatch(b)  # used to fail with "Faktura není uhrazená"
+    assert Journal(storage, firma).for_document(cislo) == []
+
+
+def test_unmatch_of_overlapping_payment_keeps_invoice_paid(
+    book: BankBook, storage: Storage, firma: FirmaConfig
+) -> None:
+    cislo = invoice(storage, firma, amount="1000")
+    a, _ = book.import_movement(movement(vs=cislo, castka=D("1000.00"), kod_transakce="A1"))
+    book.match(a["id"], "faktura", cislo)
+    svc = InvoiceService(storage, firma)
+    assert svc.get(cislo)["stav"] == "uhrazena"  # type: ignore[index]
+    book.unmatch(a["id"])
+    assert svc.get(cislo)["stav"] == "vystavena"  # type: ignore[index]
+
+
+def test_cancelling_payment_on_invoice_releases_bank_movements(
+    book: BankBook, storage: Storage, firma: FirmaConfig
+) -> None:
+    cislo, a, b = _two_partial_payments(book, storage, firma)
+    InvoiceService(storage, firma).mark_unpaid(cislo)
+    assert book.get(a)["stav"] == "nespárováno" and book.get(a)["denik_id"] == ""
+    assert book.get(b)["stav"] == "nespárováno"
+
+
+def test_deleting_bank_row_in_journal_releases_movement(
+    book: BankBook, storage: Storage, firma: FirmaConfig
+) -> None:
+    fee, _ = book.import_movement(
+        movement(smer=Direction.OUT, castka=D("2900.00"), vs="", kod_transakce="1")
+    )
+    done = book.book_other(fee["id"], 21, "Záloha na sociální pojištění")
+    Journal(storage, firma).delete(done["denik_id"])
+    assert book.get(fee["id"])["stav"] == "nespárováno"
+
+
+def test_editing_bank_paid_document_keeps_pairing(
+    book: BankBook, storage: Storage, firma: FirmaConfig
+) -> None:
+    doc_id = confirm_doc(storage, firma)
+    rec, _ = book.import_movement(
+        movement(
+            smer=Direction.OUT,
+            castka=D("1815.00"),
+            vs="2027000123",
+            protiucet="3000000004/0800",
+            kod_transakce="900000000001",
+        )
+    )
+    book.auto_match(rec)
+    docs = ReceivedDocs(storage, firma)
+    doc = docs.require(doc_id)
+    edited = Confirmation(
+        typ="faktura",
+        dodavatel_ico="",
+        dodavatel_nazev=doc["dodavatel_nazev"],
+        cislo_dodavatele="1",
+        datum_vystaveni=doc["datum_vystaveni"],
+        datum_splatnosti=None,
+        castka=doc["castka"],
+        vs=doc["vs"],
+        ucet=doc["ucet"],
+        popis="Díly na střechu",
+        kategorie=16,
+        zakazka_id="",
+        zpusob_uhrady="převod",
+        datum_uhrady=date(2026, 10, 10),
+    )
+    docs.confirm(doc_id, edited, today=date(2026, 12, 31))
+    (row,) = Journal(storage, firma).for_document(doc_id)
+    assert row["kategorie"] == 16 and row["cislo_dokladu"] == "900000000001"
+    m = book.get(rec["id"])
+    assert m["stav"] == "spárováno" and m["denik_id"] == row["id"]
+
+
+def test_paid_document_row_cannot_be_claimed_by_two_movements(
+    book: BankBook, storage: Storage, firma: FirmaConfig
+) -> None:
+    doc_id = confirm_doc(storage, firma, castka=D("777.00"))
+    ReceivedDocs(storage, firma).pay(doc_id, date(2026, 10, 8), PaymentMethod.CARD)
+    first, _ = book.import_movement(
+        movement(smer=Direction.OUT, castka=D("777.00"), vs="", kod_transakce="TXA")
+    )
+    second, _ = book.import_movement(
+        movement(smer=Direction.OUT, castka=D("777.00"), vs="", kod_transakce="TXB")
+    )
+    book.match(first["id"], "doklad", doc_id)
+    with pytest.raises(BankError, match="jiným pohybem"):
+        book.match(second["id"], "doklad", doc_id)  # e.g. from a stale page
+    (row,) = Journal(storage, firma).for_document(doc_id)
+    assert row["cislo_dokladu"] == "TXA"
+    assert book.get(second["id"])["stav"] == "nespárováno"

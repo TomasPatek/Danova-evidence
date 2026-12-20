@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Dialog, Page, expect
 
 from tests.e2e.test_fakturace import login
 
@@ -36,16 +36,27 @@ def test_locked_year_cannot_be_changed(page: Page, demo_url: str) -> None:
     login(page, demo_url)
     page.goto(demo_url + "/nastaveni#zamek")
     page.fill("input[name=rok][type=number]", str(YEAR))
+    asked: list[str] = []
+
+    def answer(dialog: Dialog) -> None:
+        asked.append(dialog.message)
+        dialog.accept()
+
+    page.once("dialog", answer)
     page.get_by_role("button", name="Uzamknout").click()
     expect(page.get_by_text(f"Rok {YEAR} je uzamčený.")).to_be_visible()
+    assert asked and asked[0].startswith(f"Uzamknout rok {YEAR}?")
     page.goto(demo_url + "/denik/novy")
     page.fill("input[name=castka]", "100")
     page.select_option("select[name=kategorie]", "19")
     page.fill("input[name=popis]", "Pokus o změnu")
     page.get_by_role("button", name="Zapsat").click()
-    expect(
-        page.get_by_text(re.compile(f"Rok {YEAR} je uzamčený a jeho záznamy nejde měnit"))
-    ).to_be_visible()
+    # The form comes back with what was typed in and the reason above it.
+    expect(page.get_by_role("alert")).to_contain_text(
+        re.compile(f"Rok {YEAR} je uzamčený a jeho záznamy nejde měnit")
+    )
+    expect(page.locator("input[name=popis]")).to_have_value("Pokus o změnu")
+    expect(page.locator("input[name=castka]")).to_have_value("100")
 
 
 def test_upload_of_forbidden_file_type_is_refused(

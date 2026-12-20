@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-_ACCOUNT_RE = re.compile(r"^(?:(\d{1,6})-)?(\d{2,10})/(\d{4})$")
+_ACCOUNT_RE = re.compile(r"^(?:([0-9]{1,6})-)?([0-9]{2,10})/([0-9]{4})$")
 _PREFIX_WEIGHTS = (10, 5, 8, 4, 2, 1)
 _NUMBER_WEIGHTS = (6, 3, 7, 9, 10, 5, 8, 4, 2, 1)
 
@@ -27,7 +27,7 @@ def iban_check_digits(country: str, bban: str) -> str:
 
 def iban_is_valid(iban: str) -> bool:
     iban = iban.replace(" ", "").upper()
-    if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]{10,30}", iban):
+    if not re.fullmatch(r"[A-Z]{2}[0-9]{2}[A-Z0-9]{10,30}", iban):
         return False
     numeric = "".join(str(int(ch, 36)) for ch in iban[4:] + iban[:4])
     return int(numeric) % 97 == 1

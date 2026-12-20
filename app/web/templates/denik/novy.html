@@ -47,7 +47,8 @@
     <label>Fotka dokladu <span class="muted">(nepovinné; pokladní doklad, účtenka; JPEG, PNG nebo PDF)</span>
       <input type="file" name="priloha" accept="image/jpeg,image/png,application/pdf">
     </label>
-    {% if errors %}<p class="muted">Po chybě vyberte fotku znovu, prohlížeč ji nepamatuje.</p>{% endif %}
+    {% if errors or cash_warning %}<p class="muted">Po chybě vyberte fotku znovu, prohlížeč ji nepamatuje.</p>{% endif %}
+    {% include "_pokladna_minus.html" %}
     <button type="submit" class="primary">Zapsat</button>
   </form>
 </section>

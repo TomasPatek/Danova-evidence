@@ -5,26 +5,25 @@
 <p class="crumbs"><a href="/faktury/{{ edit_cislo }}">Faktura {{ edit_cislo }}</a></p>
 <h1>Úprava faktury {{ edit_cislo }}</h1>
 {% else %}
-<p class="crumbs"><a href="/faktury">Faktury</a></p>
+<p class="crumbs"><a href="/faktury">Příjmy</a></p>
 <h1>Nová faktura</h1>
+{% if podle %}<p class="muted">Předvyplněno podle faktury <a href="/faktury/{{ podle }}">{{ podle }}</a>. Datum vystavení je dnešní, číslo dostane nová faktura při vystavení.</p>{% endif %}
 {% endif %}
 <section class="card">
   {% include "_errors.html" %}
   <form method="post" action="{{ '/faktury/' ~ edit_cislo ~ '/upravit' if edit_cislo else '/faktury/nova' }}">
     <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+    {% if form_id %}<input type="hidden" name="form_id" value="{{ form_id }}">{% endif %}
+    {% if podle %}<input type="hidden" name="podle" value="{{ podle }}">{% endif %}
     <div class="row">
       <label class="grow">Odběratel
-        <select name="kontakt_id" required>
+        <select name="kontakt_id" required hx-get="/faktury/zakazky" hx-trigger="change"
+                hx-include="[name=zakazka_id]" hx-target="#zakazka-volba" hx-swap="outerHTML">
           <option value="">— vyberte —</option>
           {% for c in contacts %}<option value="{{ c.id }}" {{ 'selected' if c.id == v.kontakt_id }}>{{ c.nazev }}{% if c.ico %} ({{ c.ico }}){% endif %}</option>{% endfor %}
         </select>
       </label>
-      <label class="grow">Zakázka <span class="muted">(nepovinné)</span>
-        <select name="zakazka_id">
-          <option value="">— bez zakázky —</option>
-          {% for j in jobs %}<option value="{{ j.id }}" {{ 'selected' if j.id == v.zakazka_id }}>{{ j.id }} {{ j.nazev }}</option>{% endfor %}
-        </select>
-      </label>
+      {% include "faktury/_zakazky.html" %}
     </div>
     <p class="hint"><a href="/kontakty/novy?typ=odběratel">Odběratel chybí? Založte ho.</a></p>
     <div class="row">
@@ -39,11 +38,12 @@
       <legend>Položky</legend>
       <div id="polozky" class="lines" hx-post="/faktury/soucet" hx-trigger="input delay:400ms"
            hx-include="closest form" hx-target="#soucet" hx-swap="outerHTML">
-        {% for line in lines %}{% include "faktury/_radek.html" %}{% endfor %}
+        {% for line in lines %}{% with n=loop.index %}{% include "faktury/_radek.html" %}{% endwith %}{% endfor %}
       </div>
       <datalist id="jednotky"><option value="ks"><option value="hod"><option value="m"><option value="m²"><option value="kg"><option value="km"><option value="paušál"></datalist>
       <button type="button" hx-get="/faktury/radek" hx-target="#polozky" hx-swap="beforeend">Přidat řádek</button>
       <p class="muted">Prázdné řádky se ignorují. Slevu zadejte jako řádek se zápornou cenou.</p>
+      <script src="/static/js/faktura.js" defer></script>
     </fieldset>
     {% include "faktury/_soucet.html" %}
     <label>Poznámka na faktuře <span class="muted">(nepovinné)</span>

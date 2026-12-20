@@ -23,6 +23,6 @@
   <label>Text na faktuře o DPH
     <input type="text" name="text_dph" value="{{ fak.text_dph }}" required>
   </label>
-  <button type="submit" class="primary">Dokončit nastavení</button>
+  <button type="submit" class="primary">{{ "Uložit" if settings_mode else "Dokončit nastavení" }}</button>
 </form>
 {% endblock %}

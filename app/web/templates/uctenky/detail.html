@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Účtenka {{ r.cislo }} · Daňová evidence{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/uctenky{{ '?filtr=kontrola' if r.stav == 'ke kontrole' }}">Účtenky EET</a></p>
+<div class="page-head">
+  <h1>Účtenka {{ r.cislo }} <span class="muted id-secondary">{{ r.id }}</span> <span class="badge badge-receipt-{{ r.stav | replace(' ', '-') }}">{{ r.stav }}</span></h1>
+  {% if pages %}<a class="button" href="/uctenky/{{ r.id }}/soubor">Stáhnout PDF</a>{% endif %}
+</div>
+{% include "_errors.html" %}
+{% if request.query_params.get("potvrzeno") %}<div class="alert alert-info" role="status">Účtenka {{ request.query_params.get("potvrzeno") }} je potvrzená. Další ve frontě:</div>{% endif %}
+{% if request.query_params.get("ulozeno") %}<div class="alert alert-info" role="status">Uloženo.</div>{% endif %}
+{% for w in warnings %}<div class="alert alert-warning" role="status">{{ w }}</div>{% endfor %}
+{% if lost_payment %}<div class="alert alert-warning" role="status">Zápis úhrady této účtenky v deníku už neexistuje (úhrada faktury byla zrušena). Vraťte účtenku ke kontrole a potvrďte ji znovu.</div>{% endif %}
+{% if not journal_ready %}<div class="alert alert-warning" role="status">Začátek peněžního deníku není nastavený, účtenku zatím nejde zapsat. <a href="/pruvodce/evidence">Nastavit</a></div>{% endif %}
+<div class="review{{ ' no-preview' if not pages }}">
+  {% if pages %}
+  <section class="card preview" aria-label="Náhled účtenky">
+    {% for p in range(1, pages + 1) %}
+    <img src="/uctenky/{{ r.id }}/nahled.png?strana={{ p }}" alt="Strana {{ p }} účtenky {{ r.cislo }}"{{ ' loading="lazy"' | safe if p > 1 }}>
+    {% endfor %}
+  </section>
+  {% endif %}
+  <section class="card">
+    <dl class="facts">
+      <dt>Číslo účtenky</dt><dd>{{ r.cislo }}</dd>
+      <dt>Datum a čas</dt><dd>{{ r.datum | cz_date }} {{ r.cas }}</dd>
+      {% if r.evidencni_jednotka %}<dt>Evidenční jednotka</dt><dd>{{ r.evidencni_jednotka }}</dd>{% endif %}
+      {% if r.pokladna %}<dt>Pokladna</dt><dd>{{ r.pokladna }}</dd>{% endif %}
+      <dt>POK</dt><dd>{% if r.pok %}<span class="code">{{ r.pok }}</span>{% else %}<strong class="warn">bez POK</strong>{% endif %}</dd>
+      <dt>Celková cena</dt><dd><strong>{% if r.castka is not none %}{{ r.castka | czk }}{% else %}—{% endif %}</strong></dd>
+    </dl>
+    <h2>Položky</h2>
+    {% if r.polozky %}<ul class="plain receipt-items">{% for line in r.polozky.splitlines() %}<li>{{ line }}</li>{% endfor %}</ul>{% else %}<p class="muted">Položky se nepodařilo přečíst.</p>{% endif %}
+    {% if r.stav == "ke kontrole" %}
+      {% if bookable %}
+      <form method="post" action="/uctenky/{{ r.id }}" class="receipt-review">
+        <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+        <fieldset class="choices">
+          <legend>Jak zákazník platil</legend>
+          <label class="choice"><input type="radio" name="zpusob_uhrady" value="hotovost" {{ 'checked' if v.zpusob_uhrady != 'QR nebo karta' }}> Hotově</label>
+          <label class="choice"><input type="radio" name="zpusob_uhrady" value="QR nebo karta" {{ 'checked' if v.zpusob_uhrady == 'QR nebo karta' }}> QR kódem nebo kartou</label>
+        </fieldset>
+        <p class="muted">Hotově = příjem do pokladny s číslem účtenky. QR kódem nebo kartou = účtenka počká na platbu na účet a spárujete ji v Bance.</p>
+        <label class="grow">Úhrada faktury
+          <select name="faktura">
+            <option value="">— není úhradou faktury —</option>
+            {% for i in invoices %}<option value="{{ i.cislo }}" {{ 'selected' if v.faktura == i.cislo }}>Účtenka je úhradou faktury {{ i.cislo }}{% if i.kontakt_id in contacts %} – {{ contacts[i.kontakt_id].nazev }}{% endif %} (zbývá {{ invoice_rest[i.cislo] | czk }})</option>{% endfor %}
+          </select>
+        </label>
+        {% if suggested %}<p class="muted">Číslo faktury {{ suggested }} je v položkách účtenky, proto je předvybraná.</p>{% endif %}
+        <div class="row">
+          <label class="grow">Zakázka <span class="muted">(nepovinné)</span>
+            <select name="zakazka_id">
+              <option value="">— bez zakázky —</option>
+              {% for j in jobs %}<option value="{{ j.id }}" {{ 'selected' if j.id == v.zakazka_id }}>{{ j.id }} {{ j.nazev }}{% if j.kontakt_id in contacts %} ({{ contacts[j.kontakt_id].nazev }}){% endif %}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="grow">Odběratel <span class="muted">(nepovinné)</span>
+            <select name="kontakt_id">
+              <option value="">— neuveden —</option>
+              {% for c in contact_list %}<option value="{{ c.id }}" {{ 'selected' if c.id == v.kontakt_id }}>{{ c.nazev }}</option>{% endfor %}
+            </select>
+          </label>
+        </div>
+        <p class="muted">U úhrady faktury se zakázka a odběratel převezmou z faktury.</p>
+        <label>Poznámka
+          <input type="text" name="poznamka" value="{{ v.poznamka }}">
+        </label>
+        <div class="actions">
+          <button type="submit" class="primary">Potvrdit</button>
+        </div>
+      </form>
+      {% endif %}
+      <form method="post" action="/uctenky/{{ r.id }}/smazat" class="inline-form danger-zone" data-confirm="Smazat účtenku {{ r.cislo }} ({{ r.datum | cz_date }}{% if r.castka is not none %}, {{ r.castka | czk }}{% endif %}) z evidence aplikace? Smaže se i nahrané PDF. V MOJE eet účtenka zůstane. Smazání nejde vrátit.">
+        <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+        <button type="submit" class="danger">Smazat účtenku</button>
+      </form>
+    {% else %}
+      <h2>Úhrada</h2>
+      <p>Způsob platby: <strong>{{ "hotově" if r.zpusob_uhrady == "hotovost" else "QR kódem nebo kartou" }}</strong>.</p>
+      {% if r.faktura %}
+      <p>Účtenka je úhradou faktury <a href="/faktury/{{ r.faktura }}">{{ r.faktura }}</a>{% if invoice %}: faktura je {{ invoice.stav | invoice_state }}{% if invoice.stav != "uhrazena" and invoice_paid %}, zatím uhrazeno {{ invoice_paid | czk }} z {{ invoice.castka | czk }}{% endif %}{% endif %}.</p>
+      {% endif %}
+      {% if r.stav == "čeká na platbu" %}
+      <p>Čeká na platbu na účet. Až přijde, aplikace ji v <a href="/banka">Bance</a> nabídne ke spárování (stejná částka, nejvýš 7 dní po účtence); je-li jediným návrhem, spáruje ji sama.</p>
+      {% elif r.stav == "k faktuře" %}
+      <p>Platbu na účet spárujete v <a href="/banka">Bance</a> s fakturou {{ r.faktura }}; do deníku se zapíše u faktury.</p>
+      {% endif %}
+      {% for e in journal_rows %}<p>Zapsáno do deníku {{ e.datum_uhrady | cz_date }} jako <a href="{{ journal_url(e) }}">{{ e.cislo_dokladu }}</a> ({{ e.ucet }}, {{ e.castka | czk }}).</p>{% endfor %}
+      {% if r.zakazka_id %}<p>Zakázka: <a href="/zakazky/{{ r.zakazka_id }}">{{ r.zakazka_id }}</a></p>{% endif %}
+      {% if r.kontakt_id %}<p>Odběratel: <a href="/kontakty/{{ r.kontakt_id }}">{{ contacts[r.kontakt_id].nazev if r.kontakt_id in contacts else r.kontakt_id }}</a></p>{% endif %}
+      {% if r.poznamka %}<p class="muted">{{ r.poznamka }}</p>{% endif %}
+      {% if bank_paired %}
+      <p class="muted">Úhrada je spárovaná s platbou v Bance. Chcete-li ji změnit, zrušte nejdřív spárování v <a href="/banka?filtr=vse">Bance</a>.</p>
+      {% else %}
+      <form method="post" action="/uctenky/{{ r.id }}/vratit" class="inline-form danger-zone" data-confirm="Vrátit účtenku {{ r.cislo }} ke kontrole?{% if journal_rows %} Její zápis v peněžním deníku se odstraní{% if r.faktura %} a faktura {{ r.faktura }} bude o tuto úhradu méně uhrazená{% endif %}.{% endif %}">
+        <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+        <button type="submit">Vrátit ke kontrole</button>
+      </form>
+      {% endif %}
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

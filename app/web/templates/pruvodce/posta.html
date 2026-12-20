@@ -22,8 +22,10 @@ nano .env</code></pre></li>
   <li>Aplikaci restartujte, aby nastavení načetla:
     <pre><code>docker compose up -d</code></pre></li>
 </ol>
+{% if not settings_mode %}
 <form method="post" action="/pruvodce/posta">
   <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
   <button type="submit" class="primary">Pokračovat</button>
 </form>
+{% endif %}
 {% endblock %}

@@ -1,0 +1,19 @@
+{
+  "cislo": "EJ100200_00003/2027",
+  "ico": "99999994",
+  "datum": "2027-02-03",
+  "cas": "09:00:41",
+  "evidencni_jednotka": "100200",
+  "pokladna": "MOJE EET",
+  "polozky": [
+    {
+      "nazev": "Faktura 20270003",
+      "cena_mj": "1500.00",
+      "pocet": "1",
+      "cena": "1500.00"
+    }
+  ],
+  "castka": "1500.00",
+  "pok": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d-03",
+  "warnings": []
+}

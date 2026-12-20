@@ -15,6 +15,7 @@ from app.config import FirmaConfig, Settings
 from app.mail.fetch import FetchResult, MailProcessor
 from app.mail.imap import Mailbox, imap_configured
 from app.storage import Storage
+from app.updates import Fetcher, UpdateChecker, fetch_latest_release, state_path
 
 log = logging.getLogger(__name__)
 
@@ -30,14 +31,25 @@ def backup_now(settings: Settings) -> None:
     Backup(settings).backup()
 
 
+def check_updates_now(settings: Settings, fetch: Fetcher) -> None:
+    UpdateChecker(state_path(settings.data_dir), fetch).check()
+
+
 def start_scheduler(
-    settings: Settings, storage: Storage, factory: MailboxFactory
+    settings: Settings,
+    storage: Storage,
+    factory: MailboxFactory,
+    update_fetch: Fetcher = fetch_latest_release,
 ) -> BackgroundScheduler | None:
-    """Mail every N minutes and the nightly backup; nothing runs when neither is set up."""
+    """Mail every N minutes, the nightly backup and the daily update check.
+
+    Nothing runs when none of them is set up.
+    """
     mail = settings.posta_interval_min > 0 and imap_configured(settings)
     backup = backup_configured(settings)
-    if not mail and not backup:
-        log.info("Automatic mail fetching and backup are off")
+    updates = settings.update_check
+    if not mail and not backup and not updates:
+        log.info("Automatic mail fetching, backup and update check are off")
         return None
     scheduler = BackgroundScheduler(timezone="Europe/Prague")
     if mail:
@@ -54,12 +66,12 @@ def start_scheduler(
         )
         log.info("Mail fetching every %d minutes", settings.posta_interval_min)
     if backup:
-        hour, _, minute = settings.backup_time.partition(":")
+        hour, minute = settings.backup_hour_minute
         scheduler.add_job(
             backup_now,
             "cron",
-            hour=int(hour or 2),
-            minute=int(minute or 30),
+            hour=hour,
+            minute=minute,
             args=(settings,),
             id="zaloha",
             max_instances=1,
@@ -67,5 +79,17 @@ def start_scheduler(
             misfire_grace_time=6 * 3600,
         )
         log.info("Nightly backup at %s", settings.backup_time)
+    if updates:
+        scheduler.add_job(
+            check_updates_now,
+            "interval",
+            hours=24,
+            args=(settings, update_fetch),
+            id="aktualizace",
+            max_instances=1,
+            coalesce=True,
+            next_run_time=datetime.now(ZoneInfo("Europe/Prague")) + timedelta(minutes=1),
+        )
+        log.info("Daily check for a new version is on")
     scheduler.start()
     return scheduler

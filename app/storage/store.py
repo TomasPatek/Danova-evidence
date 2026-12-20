@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import Path
 
 from app.storage.atomic import atomic_write_text
@@ -10,16 +11,33 @@ from app.storage.audit import AuditAction, AuditLog
 from app.storage.csvformat import TableSchema
 from app.storage.table import CsvTable
 
-_YEAR_RE = re.compile(r"^\d{4}$")
+_YEAR_RE = re.compile(r"^[0-9]{4}$")
+# Years the app keeps records for; anything else is a typo or a crafted id.
+MIN_YEAR = 1900
+MAX_YEAR = 2100
+
+
+class InvalidYearError(ValueError):
+    """A year outside the records (e.g. from a mistyped id); shown as "not found"."""
+
+    def __init__(self, year: object) -> None:
+        super().__init__(f"neplatný rok: {year}")
+
+
+def valid_year(year: object) -> bool:
+    text = str(year)
+    return bool(_YEAR_RE.match(text)) and text.isascii() and MIN_YEAR <= int(text) <= MAX_YEAR
 
 
 LOCK_MARKER = ".uzamceno"
 
-# In a locked year these columns may still change: an invoice or a document from that
-# year can be paid (or sent) later. Everything else in the year is read-only.
+# In a locked year these columns may still change: an invoice, a document or an EET
+# receipt from that year can be paid (or sent) later. Everything else in the year is read-only.
 LOCK_EXEMPT: dict[str, frozenset[str]] = {
     "faktury-vydane.csv": frozenset({"stav", "datum_uhrady", "datum_odeslani"}),
     "doklady-prijate.csv": frozenset({"stav", "datum_uhrady", "zpusob_uhrady"}),
+    # A QR or card receipt from the end of a year is paid (matched in the bank) next year.
+    "uctenky.csv": frozenset({"stav", "datum_uhrady", "denik_id"}),
 }
 
 
@@ -44,8 +62,8 @@ class Storage:
         """Global table (``kontakty.csv``) or per-year one (``2026/denik.csv``)."""
         guard = None
         if year is not None:
-            if not _YEAR_RE.match(str(year)):
-                raise ValueError(f"neplatný rok: {year}")
+            if not valid_year(year):
+                raise InvalidYearError(year)
             rel = f"{year}/{schema.name}"
             guard = self._guard(int(year), LOCK_EXEMPT.get(schema.name, frozenset()))
         else:
@@ -77,6 +95,21 @@ class Storage:
             for p in self.data_dir.iterdir()
             if p.is_dir() and _YEAR_RE.match(p.name) and (p / LOCK_MARKER).exists()
         )
+
+    def lockable_years(self, start: date | None, today: date | None = None) -> list[int]:
+        """Years that may be locked: those with records, or from the start of the cash book.
+
+        Never a future year; anything else would only create an empty year folder.
+        """
+        this_year = (today or date.today()).year
+        years = {
+            int(p.name)
+            for p in (self.data_dir.iterdir() if self.data_dir.exists() else ())
+            if p.is_dir() and _YEAR_RE.match(p.name) and any(p.glob("*.csv"))
+        }
+        if start is not None:
+            years |= set(range(start.year, this_year + 1))
+        return sorted(y for y in years if valid_year(y) and y <= this_year)
 
     def set_locked(self, year: int, locked: bool) -> None:
         marker = self.data_dir / str(year) / LOCK_MARKER

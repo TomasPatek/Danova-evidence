@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import logging
+import secrets
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from itertools import zip_longest
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -13,7 +17,7 @@ from starlette.datastructures import FormData
 from starlette.responses import RedirectResponse, Response
 
 from app.config import FirmaConfig
-from app.contacts import KONTAKTY_SCHEMA
+from app.contacts import KONTAKTY_SCHEMA, ContactType
 from app.invoices.isdoc import build_isdoc
 from app.invoices.pdf import render_pdf
 from app.invoices.schemas import InvoiceState
@@ -27,19 +31,22 @@ from app.invoices.service import (
 )
 from app.invoices.spayd import qr_svg
 from app.invoices.totals import line_total
-from app.jobs import ZAKAZKY_SCHEMA
+from app.jobs import ZAKAZKY_SCHEMA, JobState
 from app.journal import Journal, PaymentMethod
 from app.mail.smtp import Attachment, MailError, build_message
 from app.money import (
+    amount_error,
     format_csv_amount,
     format_csv_decimal,
     parse_user_amount,
     parse_user_decimal,
     sum_money,
 )
-from app.storage import Record
-from app.web.forms import EMAIL_RE, parse_date, read_upload
+from app.receipts import Receipts, ReceiptState
+from app.storage import LockedYearError, Record
+from app.web.forms import EMAIL_RE, error_status, parse_date, parse_year, read_upload
 from app.web.routes_contacts import contact_choices
+from app.web.routes_receipts import ACCEPT_PDF
 from app.web.security import verify_csrf
 from app.web.templating import render
 
@@ -49,6 +56,9 @@ router = APIRouter(prefix="/faktury", dependencies=[Depends(verify_csrf)])
 BLANK_LINES = 3
 
 
+LINE_FIELDS = ("popis", "mnozstvi", "jednotka", "cena")
+
+
 @dataclass
 class FormLine:
     popis: str = ""
@@ -56,6 +66,15 @@ class FormLine:
     jednotka: str = "ks"
     cena: str = ""
     celkem: Decimal | None = None
+
+    @property
+    def blank(self) -> bool:
+        return not self.popis.strip() and not self.cena.strip()
+
+    @property
+    def invalid(self) -> bool:
+        """Filled in, but the quantity or the price is not a number (no line total)."""
+        return not self.blank and self.celkem is None
 
 
 def _service(request: Request) -> InvoiceService:
@@ -68,10 +87,16 @@ def _pdf_renderer(request: Request):  # type: ignore[no-untyped-def]
     return lambda view: render_pdf(view, branding)
 
 
-def _form_lines(form: FormData) -> list[FormLine]:
-    cols = [form.getlist(name) for name in ("popis", "mnozstvi", "jednotka", "cena")]
+def _form_lines(form: FormData) -> tuple[list[FormLine], bool]:
+    """Lines as typed (in the order the user sees them) and whether the columns match.
+
+    Every line sends all four fields; columns of different lengths mean a broken or
+    forged form, which must not be issued with fields shifted between lines.
+    """
+    cols = [form.getlist(name) for name in LINE_FIELDS]
+    malformed = len({len(c) for c in cols}) > 1
     lines = []
-    for popis, mnozstvi, jednotka, cena in zip(*cols, strict=False):
+    for popis, mnozstvi, jednotka, cena in zip_longest(*cols, fillvalue=""):
         line = FormLine(str(popis), str(mnozstvi), str(jednotka), str(cena))
         try:
             line.celkem = line_total(
@@ -80,60 +105,153 @@ def _form_lines(form: FormData) -> list[FormLine]:
         except ValueError:
             line.celkem = None
         lines.append(line)
-    return lines
+    return lines, malformed
 
 
-def _is_blank(line: FormLine) -> bool:
-    return not line.popis.strip() and not line.cena.strip()
-
-
-def _draft_from_form(form: FormData) -> tuple[InvoiceDraft | None, list[FormLine], list[str]]:
+def _line_errors(lines: list[FormLine]) -> tuple[list[DraftLine], list[str]]:
+    """Valid lines and every problem of the others, numbered as on the screen."""
     errors: list[str] = []
-    lines = _form_lines(form)
     draft_lines = []
     for i, line in enumerate(lines, start=1):
-        if _is_blank(line):
+        if line.blank:
             continue
+        problems = []
+        if not line.popis.strip():
+            problems.append("chybí popis")
+        qty = None
         try:
             qty = parse_user_decimal(line.mnozstvi)
         except ValueError:
-            errors.append(f"Položka {i}: množství není číslo.")
-            continue
-        try:
-            price = parse_user_amount(line.cena)
-        except ValueError:
-            errors.append(f"Položka {i}: cena není platná částka.")
-            continue
-        draft_lines.append(DraftLine(line.popis, qty, line.jednotka, price))
+            problems.append("množství není číslo")
+        if qty is not None and qty == 0:
+            problems.append("množství nesmí být nula")
+        price = None
+        if not line.cena.strip():
+            problems.append("chybí cena")
+        else:
+            try:
+                price = parse_user_amount(line.cena)
+            except ValueError as exc:
+                problems.append(amount_error(exc, "cena", "není platná částka").rstrip("."))
+        if problems:
+            errors.append(f"Položka {i}: {', '.join(problems)}.")
+        elif qty is not None and price is not None:
+            draft_lines.append(DraftLine(line.popis, qty, line.jednotka, price))
+    return draft_lines, errors
+
+
+def _form_total(lines: list[FormLine]) -> Decimal | None:
+    totals = [line.celkem for line in lines if line.celkem is not None and not line.blank]
+    return sum_money(totals) if totals else None
+
+
+def _draft_from_form(
+    request: Request, form: FormData
+) -> tuple[InvoiceDraft | None, list[FormLine], list[str]]:
+    """The draft, or all errors of the form at once (lines numbered as on the screen)."""
+    errors: list[str] = []
+    lines, malformed = _form_lines(form)
+    if malformed:
+        errors.append(
+            "Položky faktury přišly neúplné (řádky nemají všechna pole). "
+            "Načtěte formulář znovu a zkontrolujte položky."
+        )
+    draft_lines, line_errors = _line_errors(lines)
+    errors.extend(line_errors)
     issued = parse_date(str(form.get("datum_vystaveni", "")), "datum vystavení", errors)
     due = parse_date(str(form.get("datum_splatnosti", "")), "datum splatnosti", errors)
-    if errors or issued is None or due is None:
-        return None, lines, errors
+    if issued is not None and issued > date.today():
+        # Numbers run in order of issue; a future date would break that order.
+        errors.append("Datum vystavení nesmí být v budoucnosti.")
     draft = InvoiceDraft(
         kontakt_id=str(form.get("kontakt_id", "")),
         zakazka_id=str(form.get("zakazka_id", "")),
-        datum_vystaveni=issued,
-        datum_splatnosti=due,
+        datum_vystaveni=issued or date.today(),
+        datum_splatnosti=due or issued or date.today(),
         lines=draft_lines,
         poznamka=str(form.get("poznamka", "")),
     )
+    # Customer, job, total and dates are checked even when a line is wrong, so the user
+    # sees everything to fix after one submit.
+    errors.extend(
+        e
+        for e in _service(request).problems(
+            draft, lines=not (malformed or line_errors), dates=bool(issued and due)
+        )
+        if e not in errors
+    )
+    if errors:
+        return None, lines, errors
     return draft, lines, errors
 
 
-def _form_page(request: Request, status_code: int = 200, **ctx: Any) -> Response:
-    current = ctx.get("v", {}).get("zakazka_id", "")
+class _SubmittedForms:
+    """Which new-invoice form (by its one-time id) produced which invoice.
+
+    Back + Submit again, a reload of the POST or a double click send the same form
+    once more; it must not issue a second invoice. Kept in memory, the last few hundred.
+    """
+
+    def __init__(self, size: int = 500) -> None:
+        self._done: OrderedDict[str, str] = OrderedDict()
+        self._lock = threading.Lock()
+        self._size = size
+
+    def get(self, form_id: str) -> str | None:
+        with self._lock:
+            return self._done.get(form_id) if form_id else None
+
+    def add(self, form_id: str, cislo: str) -> None:
+        if not form_id:
+            return
+        with self._lock:
+            self._done[form_id] = cislo
+            while len(self._done) > self._size:
+                self._done.popitem(last=False)
+
+
+def _submitted(request: Request) -> _SubmittedForms:
+    state = request.app.state
+    if not hasattr(state, "submitted_invoice_forms"):
+        state.submitted_invoice_forms = _SubmittedForms()
+    forms: _SubmittedForms = state.submitted_invoice_forms
+    return forms
+
+
+def _customer_choices(request: Request, current: str) -> list[Record]:
+    """Customers for the select; the invoice's own contact stays even if it is a supplier."""
+    return [
+        c
+        for c in contact_choices(request)
+        if c["typ"] != ContactType.SUPPLIER or c["id"] == current
+    ]
+
+
+def _job_choices(request: Request, kontakt_id: str, current: str) -> list[Record]:
+    """Open jobs of the chosen customer (the current one even if already paid)."""
     jobs = [
         j
         for j in request.app.state.storage.table(ZAKAZKY_SCHEMA).all()
-        if j["stav"] != "uhrazeno" or j["id"] == current
+        if j["id"] == current
+        or (kontakt_id and j["kontakt_id"] == kontakt_id and j["stav"] != JobState.PAID)
     ]
     jobs.sort(key=lambda j: j["id"], reverse=True)
+    return jobs
+
+
+def _form_page(request: Request, status_code: int = 200, **ctx: Any) -> Response:
+    if not ctx.get("edit_cislo"):
+        ctx.setdefault("form_id", secrets.token_urlsafe(16))
+    v = ctx.get("v", {})
+    lines: list[FormLine] = ctx.get("lines", [])
     return render(
         request,
         "faktury/nova.html",
         status_code=status_code,
-        contacts=contact_choices(request),
-        jobs=jobs,
+        contacts=_customer_choices(request, v.get("kontakt_id", "")),
+        jobs=_job_choices(request, v.get("kontakt_id", ""), v.get("zakazka_id", "")),
+        total=_form_total(lines),
+        invalid_rows=[i for i, line in enumerate(lines, start=1) if line.invalid],
         **ctx,
     )
 
@@ -145,7 +263,7 @@ def _form_page(request: Request, status_code: int = 200, **ctx: Any) -> Response
 def invoice_list(request: Request, rok: str = "", stav: str = "") -> Response:
     svc = _service(request)
     years = svc.years()
-    year = int(rok) if rok.isdigit() else (years[0] if years else date.today().year)
+    year = parse_year(rok) or (years[0] if years else date.today().year)
     rows = svc.invoices(year) if year in years else []
     if stav == "neuhrazene":
         rows = [r for r in rows if r["stav"] in OPEN_STATES]
@@ -155,9 +273,16 @@ def invoice_list(request: Request, rok: str = "", stav: str = "") -> Response:
     contacts = {c["id"]: c for c in request.app.state.storage.table(KONTAKTY_SCHEMA).all()}
     today = date.today()
     active = [r for r in rows if r["stav"] != InvoiceState.CANCELLED]
+    receipts = Receipts(request.app.state.storage, svc.firma).all()
+    receipt_rows = [r for r in receipts if r["datum"].year == year]
+    receipt_rows.sort(key=lambda r: (r["datum"], r["cas"], r["id"]), reverse=True)
     return render(
         request,
         "faktury/seznam.html",
+        receipts=receipt_rows,
+        receipt_queue=sum(1 for r in receipts if r["stav"] == ReceiptState.REVIEW),
+        receipt_waiting=sum(1 for r in receipts if r["stav"] == ReceiptState.WAITING),
+        accept=ACCEPT_PDF,
         rows=rows,
         contacts=contacts,
         years=years,
@@ -165,6 +290,7 @@ def invoice_list(request: Request, rok: str = "", stav: str = "") -> Response:
         stav=stav,
         today=today,
         total=sum_money(r["castka"] for r in active),
+        paid=svc.paid_amounts(),
     )
 
 
@@ -172,7 +298,11 @@ def invoice_list(request: Request, rok: str = "", stav: str = "") -> Response:
 
 
 @router.get("/nova")
-def invoice_new(request: Request, kontakt: str = "", zakazka: str = "") -> Response:
+def invoice_new(
+    request: Request, kontakt: str = "", zakazka: str = "", podle: str = ""
+) -> Response:
+    if podle:
+        return _similar_form(request, podle)
     firma = FirmaConfig.load(request.app.state.settings.firma_path)
     job = request.app.state.storage.table(ZAKAZKY_SCHEMA).get(zakazka) if zakazka else None
     if job is not None:
@@ -188,49 +318,112 @@ def invoice_new(request: Request, kontakt: str = "", zakazka: str = "") -> Respo
     lines = [FormLine(popis=job["nazev"] if job else "")] + [
         FormLine() for _ in range(BLANK_LINES - 1)
     ]
-    return _form_page(request, v=values, lines=lines, total=None)
+    return _form_page(request, v=values, lines=lines)
+
+
+def _similar_form(request: Request, cislo: str) -> Response:
+    """New invoice prefilled from an existing one (also a cancelled one): "Vystavit podobnou".
+
+    Customer, job, lines and note are copied; the dates start today with the same payment
+    term and the number is assigned on issuing, as for any new invoice.
+    """
+    svc = _service(request)
+    if svc.get(cislo) is None:
+        raise HTTPException(404, "Faktura neexistuje.")
+    draft = svc.draft_of(cislo)
+    job = request.app.state.storage.table(ZAKAZKY_SCHEMA).get(draft.zakazka_id or "-")
+    today = date.today()
+    term = max((draft.datum_splatnosti - draft.datum_vystaveni).days, 0)
+    values = {
+        "kontakt_id": draft.kontakt_id,
+        # A paid job is finished; the copy starts without it rather than reopening it.
+        "zakazka_id": job["id"] if job and job["stav"] != JobState.PAID else "",
+        "datum_vystaveni": today.isoformat(),
+        "datum_splatnosti": (today + timedelta(days=term)).isoformat(),
+        "poznamka": draft.poznamka,
+    }
+    lines = [
+        FormLine(
+            line.popis,
+            format_csv_decimal(line.mnozstvi),
+            line.jednotka,
+            format_csv_amount(line.cena_jednotkova),
+            line.celkem,
+        )
+        for line in draft.lines
+    ]
+    lines.append(FormLine())
+    return _form_page(request, v=values, lines=lines, podle=cislo)
 
 
 @router.get("/radek")
 def invoice_line_row(request: Request) -> Response:
     """HTMX: one more empty line."""
-    return render(request, "faktury/_radek.html", line=FormLine())
+    return render(request, "faktury/_radek.html", line=FormLine(), n=None)
+
+
+@router.get("/zakazky")
+def invoice_job_select(request: Request, kontakt_id: str = "", zakazka_id: str = "") -> Response:
+    """HTMX: the job select limited to the chosen customer."""
+    jobs = _job_choices(request, kontakt_id, "")
+    selected = zakazka_id if any(j["id"] == zakazka_id for j in jobs) else ""
+    return render(
+        request,
+        "faktury/_zakazky.html",
+        jobs=jobs,
+        v={"kontakt_id": kontakt_id, "zakazka_id": selected},
+    )
 
 
 @router.post("/soucet")
 async def invoice_total_preview(request: Request) -> Response:
     """HTMX: recomputed line totals and invoice total while typing."""
-    lines = _form_lines(await request.form())
-    totals = [line.celkem for line in lines if line.celkem is not None and not _is_blank(line)]
-    return render(request, "faktury/_soucet.html", total=sum_money(totals) if totals else None)
+    lines, _ = _form_lines(await request.form())
+    return render(
+        request,
+        "faktury/_soucet.html",
+        lines=lines,
+        total=_form_total(lines),
+        invalid_rows=[i for i, line in enumerate(lines, start=1) if line.invalid],
+    )
+
+
+def _form_values(form: FormData) -> dict[str, str]:
+    return {
+        k: str(form.get(k, ""))
+        for k in ("kontakt_id", "zakazka_id", "datum_vystaveni", "datum_splatnosti", "poznamka")
+    }
 
 
 @router.post("/nova")
 async def invoice_issue(request: Request) -> Response:
     form = await request.form()
-    draft, lines, errors = _draft_from_form(form)
-    values = {
-        k: str(form.get(k, ""))
-        for k in ("kontakt_id", "zakazka_id", "datum_vystaveni", "datum_splatnosti", "poznamka")
-    }
+    form_id = str(form.get("form_id", ""))[:64]
+    done = _submitted(request).get(form_id)
+    if done is not None:
+        return RedirectResponse(f"/faktury/{done}?opakovane=1", status_code=303)
+    draft, lines, errors = _draft_from_form(request, form)
+    status = 400
     if draft is not None:
         try:
             record = _service(request).issue(draft, render_pdf=_pdf_renderer(request))
-        except InvoiceError as exc:
+        except (InvoiceError, LockedYearError) as exc:
             errors = str(exc).splitlines()
+            status = error_status(exc)
         else:
+            _submitted(request).add(form_id, record["cislo"])
             log.info("Invoice issued")
             return RedirectResponse(f"/faktury/{record['cislo']}?nova=1", status_code=303)
     while len(lines) < BLANK_LINES:
         lines.append(FormLine())
-    totals = [line.celkem for line in lines if line.celkem is not None and not _is_blank(line)]
     return _form_page(
         request,
-        status_code=400,
-        v=values,
+        status_code=status,
+        v=_form_values(form),
         lines=lines,
         errors=errors,
-        total=sum_money(totals) if totals else None,
+        form_id=form_id or secrets.token_urlsafe(16),
+        podle=str(form.get("podle", ""))[:16],
     )
 
 
@@ -247,6 +440,8 @@ def _view(request: Request, cislo: str) -> InvoiceView:
 def _detail(request: Request, cislo: str, status_code: int = 200, **ctx: Any) -> Response:
     view = _view(request, cislo)
     mailer = request.app.state.mailer
+    svc = _service(request)
+    paid = svc.paid_amount(cislo)
     return render(
         request,
         "faktury/detail.html",
@@ -258,6 +453,8 @@ def _detail(request: Request, cislo: str, status_code: int = 200, **ctx: Any) ->
         mail_ready=mailer.configured,
         methods=PaymentMethod,
         journal_rows=Journal(request.app.state.storage, view.firma).for_document(cislo),
+        paid=paid,
+        remaining=max(view.invoice["castka"] - paid, Decimal(0)),
         customer_jobs=_customer_jobs(request, view.invoice["kontakt_id"]),
         **ctx,
     )
@@ -355,7 +552,6 @@ def invoice_edit_form(request: Request, cislo: str, potvrzeno: str = "") -> Resp
         request,
         v=values,
         lines=lines,
-        total=draft.total,
         edit_cislo=cislo,
         sent_on=invoice["datum_odeslani"],
     )
@@ -367,27 +563,23 @@ async def invoice_edit(request: Request, cislo: str) -> Response:
     form = await request.form()
     if invoice["datum_odeslani"] and not form.get("potvrzeno"):
         return render(request, "faktury/upravit-odeslanou.html", status_code=400, inv=invoice)
-    draft, lines, errors = _draft_from_form(form)
+    draft, lines, errors = _draft_from_form(request, form)
+    status = 400
     if draft is not None:
         try:
             _service(request).update(cislo, draft, render_pdf=_pdf_renderer(request))
-        except InvoiceError as exc:
+        except (InvoiceError, LockedYearError) as exc:
             errors = str(exc).splitlines()
+            status = error_status(exc)
         else:
             log.info("Invoice updated")
             return RedirectResponse(f"/faktury/{cislo}?upraveno=1", status_code=303)
-    values = {
-        k: str(form.get(k, ""))
-        for k in ("kontakt_id", "zakazka_id", "datum_vystaveni", "datum_splatnosti", "poznamka")
-    }
-    totals = [line.celkem for line in lines if line.celkem is not None and not _is_blank(line)]
     return _form_page(
         request,
-        status_code=400,
-        v=values,
+        status_code=status,
+        v=_form_values(form),
         lines=lines,
         errors=errors,
-        total=sum_money(totals) if totals else None,
         edit_cislo=cislo,
         sent_on=invoice["datum_odeslani"],
     )
@@ -408,6 +600,13 @@ async def invoice_paid(request: Request, cislo: str) -> Response:
         else PaymentMethod.TRANSFER
     )
     photo = await read_upload(form, "priloha", request.app.state.settings.max_upload_bytes, errors)
+    amount = None
+    if str(form.get("castka", "")).strip():
+        try:
+            amount = parse_user_amount(str(form.get("castka", "")))
+        except ValueError as exc:
+            errors.append(amount_error(exc, "Částka úhrady"))
+    status = 400
     if when is not None and not errors:
         try:
             _service(request).mark_paid(
@@ -415,12 +614,14 @@ async def invoice_paid(request: Request, cislo: str) -> Response:
                 when,
                 method=method,
                 kod_transakce=str(form.get("kod_transakce", "")),
+                amount=amount,
                 attachment=photo,
             )
-        except InvoiceError as exc:
+        except (InvoiceError, LockedYearError) as exc:
             errors.append(str(exc))
+            status = error_status(exc)
     if errors:
-        return _detail(request, cislo, status_code=400, errors=errors)
+        return _detail(request, cislo, status_code=status, errors=errors, pay_form=form)
     return RedirectResponse(f"/faktury/{cislo}", status_code=303)
 
 
@@ -428,8 +629,8 @@ async def invoice_paid(request: Request, cislo: str) -> Response:
 def invoice_unpaid(request: Request, cislo: str) -> Response:
     try:
         _service(request).mark_unpaid(cislo)
-    except InvoiceError as exc:
-        return _detail(request, cislo, status_code=400, errors=[str(exc)])
+    except (InvoiceError, LockedYearError) as exc:
+        return _detail(request, cislo, status_code=error_status(exc), errors=[str(exc)])
     return RedirectResponse(f"/faktury/{cislo}", status_code=303)
 
 
@@ -439,20 +640,44 @@ async def invoice_assign_job(request: Request, cislo: str) -> Response:
     _view(request, cislo)
     try:
         _service(request).assign_job(cislo, str(form.get("zakazka_id", "")).strip())
-    except InvoiceError as exc:
-        return _detail(request, cislo, status_code=400, errors=[str(exc)])
+    except (InvoiceError, LockedYearError) as exc:
+        return _detail(
+            request, cislo, status_code=error_status(exc), errors=[str(exc)], job_form_open=True
+        )
     return RedirectResponse(f"/faktury/{cislo}?zakazka=1", status_code=303)
 
 
 @router.post("/{cislo}/storno")
 async def invoice_cancel(request: Request, cislo: str) -> Response:
     form = await request.form()
+    reason = str(form.get("duvod", ""))
     try:
-        _service(request).cancel(cislo, str(form.get("duvod", "")))
-    except InvoiceError as exc:
-        return _detail(request, cislo, status_code=400, errors=[str(exc)])
+        _service(request).cancel(cislo, reason, render_pdf=_pdf_renderer(request))
+    except (InvoiceError, LockedYearError) as exc:
+        # The reason stays filled in, so it need not be typed again.
+        return _detail(
+            request, cislo, status_code=error_status(exc), errors=[str(exc)], duvod=reason
+        )
     log.info("Invoice cancelled")
     return RedirectResponse(f"/faktury/{cislo}", status_code=303)
+
+
+@router.post("/{cislo}/odeslana")
+async def invoice_mark_sent(request: Request, cislo: str) -> Response:
+    """Sent without the app (own mail, handed over): mark it as e-mail sending would."""
+    form = await request.form()
+    _view(request, cislo)
+    errors: list[str] = []
+    when = parse_date(str(form.get("datum_odeslani", "")), "datum odeslání", errors)
+    if when is not None and not errors:
+        try:
+            _service(request).mark_sent_by_hand(cislo, when)
+        except InvoiceError as exc:
+            errors.append(str(exc))
+    if errors:
+        return _detail(request, cislo, status_code=400, errors=errors)
+    log.info("Invoice marked as sent by hand")
+    return RedirectResponse(f"/faktury/{cislo}?oznaceno=1", status_code=303)
 
 
 # -- e-mail -------------------------------------------------------------------
@@ -489,6 +714,7 @@ def invoice_send_form(request: Request, cislo: str) -> Response:
         m=_default_mail(view),
         mail_ready=request.app.state.mailer.configured,
         sender=request.app.state.mailer.sender_address,
+        today=date.today(),
     )
 
 
@@ -538,4 +764,5 @@ async def invoice_send(request: Request, cislo: str) -> Response:
         errors=errors,
         mail_ready=mailer.configured,
         sender=mailer.sender_address,
+        today=date.today(),
     )

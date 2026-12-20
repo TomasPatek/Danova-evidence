@@ -3,7 +3,9 @@
 * Bank notification -> bank movement, automatic matching -> moved to "Zpracováno".
 * Bank's balance message -> stored for the monthly balance check -> "Zpracováno".
 * Message with a PDF, photo or ISDOC attachment -> received documents "ke kontrole"
-  -> moved to "Zpracováno". A PDF is also found when the mail client puts it inline or
+  -> moved to "Zpracováno". A receipt issued in MOJE eet with the user's IČO becomes an
+  EET receipt "ke kontrole" in Příjmy instead; one already recorded (same POK, number or
+  file) is skipped and counted. A PDF is also found when the mail client puts it inline or
   nests it (Apple Mail forwards), images only when they are real attachments.
 * Anything else stays in the inbox for the user, is remembered, so it is not read
   again on the next run, and is listed as an unknown mail on the dashboard until the
@@ -30,14 +32,14 @@ from app.config import FirmaConfig, Settings
 from app.ingest.files import UploadError, detect
 from app.mail.dkim import DkimTemporaryError, signed_by
 from app.mail.imap import Mailbox, MailError
-from app.received import DocSource, ReceivedDocs
+from app.receipts import intake
+from app.received import DocSource
 from app.storage import Storage
 from app.storage.atomic import atomic_write_text, file_lock
 
 log = logging.getLogger(__name__)
 
 STATE_FILE = "posta.json"
-MAX_SEEN = 5000
 MAX_UNKNOWN = 100
 
 # (raw message, domain) -> the message carries a valid DKIM signature of the domain.
@@ -51,6 +53,8 @@ class FetchResult:
     matched: int = 0
     balances: int = 0
     documents: int = 0
+    receipts: int = 0
+    duplicates: int = 0
     other: int = 0
     errors: list[str] = field(default_factory=list)
 
@@ -61,6 +65,8 @@ class FetchResult:
             "sparovano": self.matched,
             "zustatky": self.balances,
             "doklady": self.documents,
+            "uctenky": self.receipts,
+            "duplicitni_uctenky": self.duplicates,
             "ostatni": self.other,
             "chyby": self.errors,
         }
@@ -90,10 +96,15 @@ class MailProcessor:
         return data if isinstance(data, dict) else {}
 
     def _save_state(
-        self, seen: list[str], result: FetchResult, unknown: list[dict[str, str]]
+        self,
+        seen: list[str],
+        result: FetchResult,
+        unknown: list[dict[str, str]],
+        pending_move: list[str],
     ) -> None:
         data = {
-            "videne": seen[-MAX_SEEN:],
+            "videne": seen,
+            "presunout": pending_move,
             "posledni_beh": result.as_dict(),
             "nezname": unknown[-MAX_UNKNOWN:],
         }
@@ -120,19 +131,30 @@ class MailProcessor:
 
     def run(self, mailbox: Mailbox) -> FetchResult:
         result = FetchResult(started=datetime.now().astimezone().isoformat(timespec="seconds"))
+        done_folder = self.settings.imap_done_folder
         self.storage.data_dir.mkdir(parents=True, exist_ok=True)
         with file_lock(self.storage.data_dir / "posta"):
             state = self.state()
-            seen = list(state.get("videne", []))
+            seen = [k for k in state.get("videne", []) if isinstance(k, str)]
             seen_set = set(seen)
             unknown = [i for i in state.get("nezname", []) if isinstance(i, dict)]
+            # Processed mails whose move failed: the move is retried, the mail never
+            # processed again (its documents are already in the queue).
+            pending = [k for k in state.get("presunout", []) if isinstance(k, str)]
+            in_inbox: set[str] = set()
+            listed_all = False
             try:
                 with mailbox as box:
                     for raw in box.messages():
                         msg = email.message_from_bytes(raw.data, policy=policy.default)
                         assert isinstance(msg, EmailMessage)  # noqa: S101
                         key = self._key(msg, raw.data)
+                        in_inbox.add(key)
                         if key in seen_set:
+                            if key in pending:
+                                box.move(raw.uid, done_folder)
+                                pending.remove(key)
+                                in_inbox.discard(key)
                             continue
                         try:
                             handled = self._process(msg, raw.data, result)
@@ -148,16 +170,30 @@ class MailProcessor:
                             log.warning("Mail processing failed: %s", type(exc).__name__)
                             result.errors.append(f"Zpráva {raw.uid}: {type(exc).__name__}")
                             handled = False
+                        # Remembered before the move, so a failed move cannot process it twice.
+                        seen.append(key)
+                        seen_set.add(key)
                         if handled:
-                            box.move(raw.uid, self.settings.imap_done_folder)
+                            pending.append(key)
+                            box.move(raw.uid, done_folder)
+                            pending.remove(key)
+                            in_inbox.discard(key)
                         else:
                             result.other += 1
                             unknown.append(self._describe(msg, key, result.started))
-                        seen.append(key)
-                        seen_set.add(key)
+                listed_all = True
             except MailError as exc:
                 result.errors.append(str(exc))
-            self._save_state(seen, result, unknown)
+            except Exception as exc:  # a run must always end with its state saved
+                log.warning("Mail fetch failed: %s", type(exc).__name__)
+                result.errors.append(f"Stahování pošty selhalo ({type(exc).__name__}).")
+            finally:
+                if listed_all:
+                    # Only mails still in the inbox need remembering; the list cannot grow
+                    # without bound and keys of mails still there are never dropped.
+                    seen = [k for k in seen if k in in_inbox]
+                    pending = [k for k in pending if k in in_inbox]
+                self._save_state(seen, result, unknown, pending)
         log.info(
             "Mail fetch: %d notifications (%d matched), %d documents, %d other, %d errors",
             result.notifications,
@@ -239,8 +275,7 @@ class MailProcessor:
             if book.auto_match(record)["stav"] == MatchState.MATCHED:
                 result.matched += 1
             return True
-        docs = ReceivedDocs(self.storage, self.firma)
-        created = 0
+        handled = 0
         for data in self._documents(msg):
             if len(data) > self.settings.max_upload_bytes:
                 continue
@@ -248,7 +283,13 @@ class MailProcessor:
                 detect(data)
             except UploadError:
                 continue
-            docs.upload(data, DocSource.EMAIL)
-            created += 1
-        result.documents += created
-        return created > 0
+            got = intake(self.storage, self.firma, data, DocSource.EMAIL)
+            handled += 1
+            if got.duplicate:
+                log.info("EET receipt already recorded (%s), skipped", got.reason)
+                result.duplicates += 1
+            elif got.kind == "uctenka":
+                result.receipts += 1
+            else:
+                result.documents += 1
+        return handled > 0

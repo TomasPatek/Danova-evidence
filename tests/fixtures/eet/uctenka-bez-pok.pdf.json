@@ -1,0 +1,21 @@
+{
+  "cislo": "EJ100200_00005/2027",
+  "ico": "99999994",
+  "datum": "2027-02-10",
+  "cas": "23:58:03",
+  "evidencni_jednotka": "100200",
+  "pokladna": "MOJE EET",
+  "polozky": [
+    {
+      "nazev": "Výjezd technika",
+      "cena_mj": "300.00",
+      "pocet": "1",
+      "cena": "300.00"
+    }
+  ],
+  "castka": "300.00",
+  "pok": "",
+  "warnings": [
+    "bez POK"
+  ]
+}

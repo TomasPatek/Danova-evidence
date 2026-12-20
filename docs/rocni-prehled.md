@@ -20,11 +20,14 @@ do PDF nebo Markdownu a uzamčení uzavřeného roku proti změnám.
 
 1. Nákup majetku nad 80 000 Kč zapište jako přijatý doklad v kategorii *20 – nákup DHM*.
    Neovlivní výdaje najednou. V detailu dokladu klikněte na *založte kartu majetku*.
-2. Na kartě vyplňte název, datum uvedení do užívání, vstupní cenu, odpisovou skupinu a způsob
+2. Na kartě vyplňte název, datum uvedení do užívání (předvyplní se datum dokladu), vstupní cenu, odpisovou skupinu a způsob
    (rovnoměrný podle § 31, zrychlený podle § 32). Aplikace ukáže odpisový plán po letech.
 3. Odpisování v některém roce přerušíte tlačítkem *Přerušit* u daného roku (plán se posune).
-4. Prodaný nebo vyřazený majetek označte datem vyřazení; v roce vyřazení se uplatní polovina
-   ročního odpisu.
+4. Prodaný nebo vyřazený majetek označte datem a způsobem vyřazení. V roce vyřazení se uplatní
+   polovina ročního odpisu. Při *prodeji* nebo *likvidaci* jde do výdajů i zbylá zůstatková cena
+   (§ 24 odst. 2 písm. b) ZDP); v ročním přehledu je na samostatném řádku. U daru, škody nebo
+   převodu do osobního užívání zvolte *jinak*, zůstatková cena se pak neuplatní.
+5. Majetek, který ovlivňuje odpisy uzamčeného roku, upravit nejde (rok nejdřív odemkněte).
 
 Odpisy se zaokrouhlují na celé koruny nahoru. Pravidla odpisování ověřte s daňovým poradcem.
 
@@ -42,6 +45,9 @@ Odpisy se zaokrouhlují na celé koruny nahoru. Pravidla odpisování ověřte s
 ### Uzamčení roku
 
 1. Po podání přiznání otevřete *Nastavení → Uzamčení roku*, zadejte rok a klikněte na *Uzamknout*.
+   Uzamknout jde jen rok, za který aplikace vede záznamy (od roku začátku evidence do
+   letoška, nebo rok, ve kterém už nějaké záznamy jsou), nikdy rok budoucí.
+   Aplikace se zeptá, zda opravdu chcete rok uzamknout; potvrďte *OK*.
 2. V uzamčeném roce nejde nic zapsat ani změnit: deník, banka, vystavení a úpravy faktur
    a dokladů. Faktury a doklady z uzamčeného roku jde dál označit jako uhrazené (úhrada se
    zapíše do deníku nového roku).
@@ -53,11 +59,17 @@ Odpisy se zaokrouhlují na celé koruny nahoru. Pravidla odpisování ověřte s
 - Součet *Příjmy* a *Výdaje* v přehledu odpovídá součtům sloupců v *Tabulce ET 328*.
 - Odpis na kartě majetku odpovídá tabulce: např. skupina 2 rovnoměrně 11 % v prvním roce,
   22,25 % v dalších letech.
-- Zápis do uzamčeného roku skončí hláškou „Rok … je uzamčený“.
+- Zápis do uzamčeného roku skončí hláškou „Rok … je uzamčený“ nad formulářem. Vyplněné
+  údaje ve formuláři zůstanou (kromě vybrané fotky, tu prohlížeč nepamatuje).
 
 ## Časté problémy
 
 - **V přehledu chybí příjmy a výdaje:** není nastavený začátek peněžního deníku.
+- **„Uzamknout jde jen rok, za který aplikace vede záznamy“:** zadaný rok je před začátkem
+  evidence, v budoucnosti, nebo v něm nic není. Zkontrolujte číslo roku.
+- **„Doklad … v přijatých dokladech není“:** v kartě majetku je číslo dokladu, který
+  neexistuje (např. `PD2026-999`). Opravte ho podle *Doklady*, nebo pole nechte prázdné.
+- **„Datum vyřazení nesmí být v budoucnosti“:** vyřazení zapište, až k němu dojde.
 - **„Evidují se jen věci nad 80 000 Kč“:** levnější majetek je přímo výdaj (provozní režie).
 - **Přehled je jen orientační:** minimální vyměřovací základy, slevy na dani a další úpravy
   základu daně v něm nejsou. Nenahrazuje přiznání ani daňového poradce.

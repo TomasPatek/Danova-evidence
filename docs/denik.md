@@ -22,6 +22,8 @@ tiskopis Baloušek ET 328 (sloupce 1–23), takže součty můžete porovnat s p
    vklad) zapíšete v *Deník → Nový zápis*: směr, pokladna nebo účet, datum, částka,
    kategorie (sloupec ET 328) a text.
 3. **Výběr z účtu do pokladny a vklad z pokladny na účet** zapíšete v *Převod pokladna ↔ účet*.
+   Smazáním jedné strany převodu se smaže i druhá; aplikace se před smazáním zeptá a upozorní
+   na to.
    Zapíše se jako průběžná položka (sloupce 6 a 7) a neovlivní příjmy ani výdaje.
 4. **Fotka dokladu** (příjmový nebo výdajový pokladní doklad, účtenka): přiložíte ji
    při *Označit jako uhrazenou* u faktury, u *Nového zápisu*, nebo dodatečně odkazem
@@ -29,21 +31,31 @@ tiskopis Baloušek ET 328 (sloupce 1–23), takže součty můžete porovnat s p
    Na telefonu tlačítko nabídne fotoaparát. Přijímá se JPEG, PNG a PDF; fotka se uloží do
    `data/RRRR/pokladna/` a otevřete ji odkazem *📎 Doklad*. Přijaté doklady mají vlastní
    soubor, k nim se fotka nepřikládá.
-5. **Tabulka ET 328** ukazuje rok ve všech 23 sloupcích s měsíčními součty a řádkem
-   *převedeno*. Vytisknete ji z prohlížeče na šířku.
+5. **Pokladna by šla do minusu:** před uložením výdaje z pokladny (ruční zápis, vklad
+   z pokladny na účet v *Převodu* i v *Bance*, hotově zaplacený přijatý doklad) aplikace spočítá
+   zůstatek pokladny k datu výdaje i ke všem pozdějším zápisům. Kdyby klesl pod nulu, zápis
+   neuloží a ukáže upozornění, např. *Pokladna by k 5. 3. 2026 byla v minusu o 450,00 Kč.
+   Chybí příjem nebo vklad?* Vyplněné údaje zůstanou ve formuláři. Nejdřív zapište chybějící
+   tržbu nebo výběr z účtu, nebo klikněte na *Přesto uložit*. Je to jen upozornění, nic se
+   nezakazuje.
+6. **Tabulka ET 328** ukazuje rok ve všech 23 sloupcích s měsíčními součty a řádkem
+   *převedeno*. Vytisknete ji z prohlížeče na šířku; všech 23 sloupců se vejde na A4.
 
 Číslo dokladu ve sloupci *b*:
 
 - **Pohyb na účtu:** kód transakce z notifikace banky. Zadáte ho do pole *Kód transakce* při
   úhradě faktury, dokladu nebo u ručního zápisu. Když ho nevyplníte, použije se číslo faktury
-  nebo přijatého dokladu, u pohybu bez dokladu `B1`, `B2`…
+  nebo interní číslo přijatého dokladu (`V2027-0001`), u pohybu bez dokladu `B1`, `B2`…
 - **Pokladna:** příjmový `PPD1/27` nebo výdajový `VPD1/27` pokladní doklad (pořadové číslo /
   poslední dvojčíslí roku; každý rok začíná od 1). Čísluje aplikace sama v pořadí zadání.
   Když číslo nesedí s papírovým dokladem, opravíte ho odkazem *Opravit číslo* u zápisu
   v deníku nebo u uhrazené faktury (stačí napsat pořadové číslo, např. `3`). Další doklady
   pak navážou na nejvyšší použité číslo. Stejné číslo nesmí mít dva zápisy.
+- **Tržba z účtenky EET v hotovosti:** číslo účtenky z MOJE eet (`EJ100200_00001/2027`)
+  místo PPD; řadu PPD neovlivní a opravit ho nejde. Viz [Účtenky EET](eet.md).
 
-Vazba na fakturu nebo přijatý doklad zůstává ve sloupci `doklad_id` i s kódem transakce.
+Vazba na fakturu, přijatý doklad nebo účtenku EET zůstává ve sloupci `doklad_id` i s kódem
+transakce. Číslo dokladu v deníku odkazuje na fakturu, doklad nebo účtenku.
 
 | Sloupce | Význam | Základ daně |
 | --- | --- | --- |
@@ -63,7 +75,8 @@ Vazba na fakturu nebo přijatý doklad zůstává ve sloupci `doklad_id` i s kó
 
 - **„Evidence v aplikaci začíná…“:** zápis je starší než začátek evidence. Patří do původní
   evidence, nebo upravte začátek v nastavení.
-- **„Pokladna má záporný zůstatek“:** chybí příjem do pokladny (tržba, výběr z účtu) nebo je
+- **„Pokladna by k … byla v minusu“** (před uložením) nebo **„Pokladna má záporný zůstatek“**
+  (v deníku): chybí příjem do pokladny (tržba, výběr z účtu) nebo je
   některý výdaj zapsán na pokladnu místo na účet. Pořadí zadání v rámci jednoho dne nevadí:
   příjmy téhož dne se počítají před výdaji.
 - **„Přiložte PDF nebo fotku dokladu“:** soubor není JPEG, PNG ani PDF. Na iPhonu zvolte

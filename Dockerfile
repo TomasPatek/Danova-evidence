@@ -31,7 +31,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
     CONFIG_DIR=/config \
     TZ=Europe/Prague \
     RCLONE_CONFIG=/config/rclone/rclone.conf \
-    RESTIC_CACHE_DIR=/tmp/restic-cache \
+    RESTIC_CACHE_DIR=/data/.cache/restic \
     XDG_CACHE_HOME=/tmp/.cache
 USER app
 VOLUME ["/data", "/config"]

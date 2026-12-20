@@ -1,0 +1,31 @@
+{
+  "cislo": "EJ100200_00002/2027",
+  "ico": "99999994",
+  "datum": "2027-01-18",
+  "cas": "16:42:07",
+  "evidencni_jednotka": "100200",
+  "pokladna": "MOJE EET",
+  "polozky": [
+    {
+      "nazev": "Výměna topného tělesa 2000 W",
+      "cena_mj": "1250.00",
+      "pocet": "1",
+      "cena": "1250.00"
+    },
+    {
+      "nazev": "Kabel CYKY 3x1,5",
+      "cena_mj": "24.50",
+      "pocet": "2.5",
+      "cena": "61.25"
+    },
+    {
+      "nazev": "Práce technika",
+      "cena_mj": "450.00",
+      "pocet": "2",
+      "cena": "900.00"
+    }
+  ],
+  "castka": "2211.25",
+  "pok": "9e8d7c6b-5a49-4382-a716-0f1e2d3c4b5a-02",
+  "warnings": []
+}

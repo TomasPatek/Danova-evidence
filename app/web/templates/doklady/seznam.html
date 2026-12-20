@@ -1,14 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Přijaté doklady · Daňová evidence{% endblock %}
+{% block title %}Výdaje · Daňová evidence{% endblock %}
 {% block content %}
 <div class="page-head">
-  <h1>Přijaté doklady</h1>
+  <h1>Výdaje: přijaté doklady</h1>
   <a class="button" href="/doklady/novy">Zadat ručně</a>
 </div>
 {% include "_errors.html" %}
+{% include "_notices.html" %}
 <section class="card photo" id="foto">
-  <form method="post" action="/doklady/nahrat" enctype="multipart/form-data"
-        hx-post="/doklady/nahrat" hx-encoding="multipart/form-data" hx-trigger="change">
+  <form method="post" action="/doklady/nahrat" enctype="multipart/form-data" data-autosubmit>
     <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
     <input type="hidden" name="zdroj" value="foto">
     <label class="button primary camera">Vyfotit účtenku
@@ -27,7 +27,8 @@
     <button type="submit" class="primary">Nahrát a přečíst</button>
   </form>
   <p class="muted">Doklady se čtou jen tady na serveru, nikam se neposílají. Přečtené údaje
-  zkontrolujete ve frontě <em>Ke kontrole</em>.</p>
+  zkontrolujete ve frontě <em>Ke kontrole</em>. Vaše vlastní účtenka z MOJE eet se pozná sama
+  a čeká v <a href="/uctenky?filtr=kontrola">Příjmech</a>.</p>
 </section>
 <nav class="tabs" aria-label="Filtr">
   <a href="/doklady?filtr=kontrola" class="{{ 'current' if filtr == 'kontrola' }}">Ke kontrole <span class="badge">{{ queue_count }}</span></a>
@@ -42,16 +43,16 @@
 </nav>
 {% if rows %}
 <div class="table-wrap">
-<table class="list">
+<table class="list cards">
   <thead><tr><th>Doklad</th><th>Dodavatel</th><th class="hide-mobile">Vystaveno</th><th class="num">Částka</th><th>Stav</th></tr></thead>
   <tbody>
   {% for d in rows %}
     <tr>
-      <td><a href="/doklady/{{ d.id }}">{{ d.id }}</a>{% if d.cislo_dodavatele %}<br><span class="muted">{{ d.cislo_dodavatele }}</span>{% endif %}</td>
-      <td>{{ d.dodavatel_nazev or "—" }}{% if d.popis %}<br><span class="muted">{{ d.popis }}</span>{% endif %}</td>
-      <td class="hide-mobile">{{ d.datum_vystaveni | cz_date }}</td>
-      <td class="num">{% if d.castka %}{{ d.castka | czk }}{% else %}—{% endif %}</td>
-      <td><span class="badge badge-doc-{{ d.stav | replace(' ', '-') }}">{{ d.stav }}</span>{% if d.typ == "vydaná faktura" %}<br><span class="badge">vaše faktura</span>{% endif %}{% if d.navazuje_na %}<br><span class="muted">k platbě {{ d.navazuje_na }}</span>{% endif %}</td>
+      <td class="c-title"><a href="/doklady/{{ d.id }}">{{ d.interni_cislo or d.id }}</a>{% if d.interni_cislo %} <span class="muted">{{ d.id }}</span>{% endif %}{% if d.cislo_dodavatele %}<br><span class="muted">{{ d.cislo_dodavatele }}</span>{% endif %}</td>
+      <td class="c-wide">{{ d.dodavatel_nazev or "—" }}{% if d.popis %}<br><span class="muted">{{ d.popis }}</span>{% endif %}</td>
+      <td class="hide-mobile c-meta" data-label="Vystaveno">{{ d.datum_vystaveni | cz_date }}</td>
+      <td class="num c-amount">{% if d.castka %}{{ d.castka | czk }}{% else %}—{% endif %}</td>
+      <td class="c-corner"><span class="badge badge-doc-{{ d.stav | replace(' ', '-') }}">{{ d.stav }}</span>{% if d.typ == "vydaná faktura" %}<br><span class="badge">vaše faktura</span>{% endif %}{% if d.navazuje_na %}<br><span class="muted">k platbě {{ d.navazuje_na }}</span>{% endif %}{% if duplicates is defined and duplicates.get(d.id) %}<br><strong class="warn duplicate">Možná duplicita {% for dup in duplicates[d.id] %}<a href="/doklady/{{ dup.doc.id }}">{{ dup.doc.id }}</a>{{ ", " if not loop.last }}{% endfor %}</strong>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

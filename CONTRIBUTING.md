@@ -89,8 +89,9 @@ Podrobný postup pro banky je v [docs/banky.md](docs/banky.md).
    `denied`, a propojte ho s repozitářem (*Connect repository*).
 7. Ověřte stažení hotového image podle varianty v `docs/instalace-server.md`.
 
-Změna formátu CSV, která vyžaduje migraci, je vždy nová hlavní verze. Release notes pak
-popisují postup migrace a zálohu před ní.
+Nová hlavní verze označuje velkou změnu chování nebo dat. Změna formátu CSV, která vyžaduje
+ruční migraci, je vždy nová hlavní verze; release notes pak popisují postup migrace a zálohu
+před ní. Když nová verze zapíše data, která starší verze nenačte, uveďte to v release notes.
 
 ## Nastavení repozitáře na GitHubu (checklist pro správce)
 

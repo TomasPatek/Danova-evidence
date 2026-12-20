@@ -6,9 +6,19 @@
   <div class="actions"><a class="button" href="/posta">Pošta</a></div>
 </div>
 {% include "_errors.html" %}
+{% if cash_warning is defined and cash_warning %}
+<form method="post" action="/banka/{{ cash_movement.id }}/prevod">
+  <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+  <input type="hidden" name="popis" value="{{ cash_popis }}">
+  <p>Vklad hotovosti z pokladny {{ cash_movement.castka | czk }} ({{ cash_movement.datum | cz_date }}) zatím není zapsaný.</p>
+  {% include "_pokladna_minus.html" %}
+  <a class="button" href="/banka#{{ cash_movement.id }}">Zpět bez zápisu</a>
+</form>
+{% endif %}
 {% if not journal_ready %}<div class="alert alert-warning" role="status">Začátek peněžního deníku není nastavený, spárované platby se do deníku nezapíšou. <a href="/pruvodce/evidence">Nastavit</a></div>{% endif %}
 <p class="muted">Pohyby na účtu {{ own_account or "(není nastavený)" }} z notifikací banky. Platba se stejným variabilním
-symbolem a částkou jako faktura nebo doklad se spáruje sama; ostatní potvrďte nebo zapište ručně.</p>
+symbolem a částkou jako faktura nebo doklad se spáruje sama, stejně jako platba, ke které je jediným návrhem účtenka EET
+placená QR kódem nebo kartou; ostatní potvrďte nebo zapište ručně.</p>
 <details class="card">
   <summary>Nahrát notifikace ručně (.eml)</summary>
   <form method="post" action="/banka/nahrat" enctype="multipart/form-data">
@@ -73,8 +83,8 @@ symbolem a částkou jako faktura nebo doklad se spáruje sama; ostatní potvrď
       </form>
     </details>
   {% else %}
-    <p class="muted">{% if m.parovani %}Spárováno s {% if m.parovani.startswith("PD") %}<a href="/doklady/{{ m.parovani }}">{{ m.parovani }}</a>{% else %}<a href="/faktury/{{ m.parovani }}">fakturou {{ m.parovani }}</a>{% endif %}.{% elif m.stav == "ignorováno" %}Nezapsáno: {{ m.poznamka }}{% else %}Zapsáno do deníku.{% endif %}</p>
-    <form method="post" action="/banka/{{ m.id }}/zrusit" class="inline-form">
+    <p class="muted">{% if m.parovani %}Spárováno s {% if m.parovani.startswith("PD") %}<a href="/doklady/{{ m.parovani }}">{{ m.parovani }}</a>{% elif is_receipt_id(m.parovani) %}<a href="/uctenky/{{ m.parovani }}">účtenkou {{ m.parovani }}</a>{% else %}<a href="/faktury/{{ m.parovani }}">fakturou {{ m.parovani }}</a>{% endif %}.{% elif m.stav == "ignorováno" %}Nezapsáno: {{ m.poznamka }}{% else %}Zapsáno do deníku.{% endif %}</p>
+    <form method="post" action="/banka/{{ m.id }}/zrusit" class="inline-form" data-confirm="{% if m.stav == 'ignorováno' %}Vrátit platbu {{ '+' if m.smer == 'příjem' else '−' }}{{ m.castka | czk }} ze dne {{ m.datum | cz_date }} mezi nespárované?{% else %}Zrušit spárování platby {{ '+' if m.smer == 'příjem' else '−' }}{{ m.castka | czk }} ze dne {{ m.datum | cz_date }}{% if m.parovani %} s {{ 'dokladem' if m.parovani.startswith('PD') else ('účtenkou' if is_receipt_id(m.parovani) else 'fakturou') }} {{ m.parovani }}{% endif %}? Zápis této platby v peněžním deníku se odstraní{% if is_receipt_id(m.parovani) %} a účtenka bude znovu čekat na platbu{% elif m.parovani %} a {{ 'doklad' if m.parovani.startswith('PD') else 'faktura' }} bude znovu {{ 'nezaplacený' if m.parovani.startswith('PD') else 'neuhrazená' }} o tuto částku{% endif %}. Platba se vrátí mezi nespárované.{% endif %}">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
       <button type="submit" class="link danger-link">Zrušit spárování</button>
     </form>

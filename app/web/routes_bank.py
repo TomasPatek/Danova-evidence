@@ -15,12 +15,15 @@ from starlette.responses import RedirectResponse, Response
 from app.banks import parser_for_email
 from app.banks.balance import BalanceError, Balances
 from app.banks.book import BankBook, BankError, MatchState
+from app.banks.model import Direction
 from app.config import FirmaConfig
 from app.jobs import ZAKAZKY_SCHEMA
 from app.mail.fetch import MailProcessor
 from app.mail.imap import imap_configured
 from app.mail.scheduler import fetch_now
+from app.storage import LockedYearError
 from app.tax.categories import EXPENSE_COLUMNS, INCOME_COLUMNS
+from app.web.forms import MAX_UPLOAD_FILES, error_status, over_file_limit
 from app.web.security import verify_csrf
 from app.web.templating import render
 
@@ -91,13 +94,26 @@ async def _action(request: Request, movement_id: str, action: str) -> Response:
                 str(form.get("zakazka_id", "")),
             )
         elif action == "prevod":
-            book.book_transfer(movement_id, str(form.get("popis", "")).strip())
+            popis = str(form.get("popis", "")).strip()
+            m = book.get(movement_id)
+            if m["smer"] == Direction.IN and not form.get("pokladna_minus"):
+                # Cash deposited to the account leaves the cash desk.
+                short = book.journal.cash_shortfall(m["datum"], m["castka"])
+                if short is not None:
+                    return _page(
+                        request,
+                        status_code=400,
+                        cash_warning=short.message(),
+                        cash_movement=m,
+                        cash_popis=popis,
+                    )
+            book.book_transfer(movement_id, popis)
         elif action == "ignorovat":
             book.ignore(movement_id, str(form.get("duvod", "")))
         elif action == "zrusit":
             book.unmatch(movement_id)
-    except BankError as exc:
-        return _page(request, status_code=400, errors=[f"{movement_id}: {exc}"])
+    except (BankError, LockedYearError) as exc:
+        return _page(request, status_code=error_status(exc), errors=[f"{movement_id}: {exc}"])
     return _done(movement_id)
 
 
@@ -132,9 +148,9 @@ async def bank_upload(request: Request) -> Response:
     form = await request.form()
     files = [f for f in form.getlist("soubory") if isinstance(f, UploadFile) and f.filename]
     book = _book(request)
-    errors: list[str] = []
+    errors = over_file_limit([f.filename or "soubor" for f in files])
     imported = matched = balances = 0
-    for f in files[:50]:
+    for f in files[:MAX_UPLOAD_FILES]:
         data = await f.read(1024 * 1024 + 1)
         name = (f.filename or "soubor")[:80]
         msg = email.message_from_bytes(data, policy=policy.default)

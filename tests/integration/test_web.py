@@ -22,7 +22,7 @@ PROTECTED = ["/", "/nastaveni", "/pruvodce/firma", "/pruvodce/banka", "/pruvodce
 
 
 def logout(client: TestClient) -> None:
-    token = get_csrf(client, "/nastaveni")
+    token = get_csrf(client, "/pruvodce/firma")  # reachable before the wizard is finished too
     assert client.post("/odhlaseni", data={"csrf_token": token}).status_code == 303
 
 
@@ -175,7 +175,8 @@ def test_wizard_writes_configuration(client: TestClient, settings: Settings) -> 
 
 def test_dashboard_redirects_to_wizard_until_done(client: TestClient) -> None:
     set_password(client)
-    assert client.get("/").headers["location"] == "/pruvodce"
+    # Straight to the first step that is missing data (the company).
+    assert client.get("/").headers["location"] == "/pruvodce/firma"
 
 
 def test_wizard_validation_errors(client: TestClient) -> None:
@@ -280,3 +281,13 @@ def test_setup_code_is_logged_when_generated(
     with caplog.at_level("WARNING"):
         app = create_app(no_token, ares=FakeAres())
     assert app.state.setup_token in caplog.text
+
+
+def test_broken_firma_toml_shows_readable_error_page(
+    client: TestClient, settings: Settings
+) -> None:
+    complete_wizard(client)
+    settings.firma_path.write_text('[firma]\nnazev = "Jana\n', "utf-8")
+    resp = client.get("/")
+    assert resp.status_code == 500
+    assert "firma.toml" in resp.text and "na řádku 2" in resp.text

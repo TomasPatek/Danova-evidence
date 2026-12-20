@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Účtenky EET · Daňová evidence{% endblock %}
+{% block content %}
+<p class="crumbs"><a href="/faktury">Příjmy</a></p>
+<div class="page-head">
+  <h1>Příjmy: účtenky EET</h1>
+</div>
+{% include "_errors.html" %}
+{% include "_notices.html" %}
+{% if request.query_params.get("smazano") %}<div class="alert alert-info" role="status">Účtenka je smazaná.</div>{% endif %}
+<section class="card upload">
+  {% include "uctenky/_nahrat.html" %}
+</section>
+<nav class="tabs" aria-label="Filtr">
+  <a href="/uctenky?filtr=kontrola" class="{{ 'current' if filtr == 'kontrola' }}">Ke kontrole <span class="badge">{{ queue_count }}</span></a>
+  <a href="/uctenky?filtr=cekajici" class="{{ 'current' if filtr == 'cekajici' }}">Čeká na platbu <span class="badge">{{ waiting_count }}</span></a>
+  <a href="/uctenky" class="{{ 'current' if not filtr }}">Všechny {{ year if not filtr }}</a>
+  {% if not filtr and years|length > 1 %}
+  <form method="get" action="/uctenky" class="filters inline-filter">
+    <select name="rok" aria-label="Rok">{% for y in years %}<option value="{{ y }}" {{ 'selected' if y == year }}>{{ y }}</option>{% endfor %}</select>
+    <button type="submit">Zobrazit</button>
+  </form>
+  {% endif %}
+</nav>
+{% if rows %}
+{% include "uctenky/_tabulka.html" %}
+{% else %}
+<p class="empty">{% if filtr == 'kontrola' %}Žádná účtenka nečeká na kontrolu.{% elif filtr == 'cekajici' %}Žádná účtenka nečeká na platbu z banky.{% else %}Zatím žádné účtenky. Vystavte účtenku v MOJE eet a PDF nahrajte sem nebo ho přepošlete e-mailem.{% endif %}</p>
+{% endif %}
+{% endblock %}

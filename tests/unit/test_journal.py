@@ -10,6 +10,7 @@ import pytest
 
 from app.config import FirmaConfig
 from app.journal import (
+    DENIK_SCHEMA,
     Account,
     EntryDraft,
     Journal,
@@ -284,3 +285,100 @@ def test_negative_cash_at_end_of_day_is_still_reported(journal: Journal) -> None
     journal.add(entry(day, Account.CASH, "výdaj", "200", 16, "Materiál"))
     warnings = journal.et_report(2027).warnings
     assert any("od 18. 10. záporný" in w for w in warnings)
+
+
+def test_deleting_one_half_of_transfer_deletes_both(journal: Journal) -> None:
+    _out, inn = journal.transfer(date(2027, 1, 5), Account.CASH, Account.BANK, D("50"), "Vklad")
+    journal.add(entry(date(2027, 1, 5), Account.BANK, "výdaj", "10", 21, "Poplatek"))
+    journal.delete(inn["id"])
+    assert [r["kategorie"] for r in journal.entries(2027)] == [21]
+    assert journal.et_report(2027).checks_ok
+
+
+def test_checks_catch_one_sided_transfer(journal: Journal) -> None:
+    out, _ = journal.transfer(date(2027, 1, 5), Account.CASH, Account.BANK, D("50"), "Vklad")
+    journal.storage.table(DENIK_SCHEMA, 2027).delete(out["id"])  # e.g. a hand-edited CSV
+    assert not journal.et_report(2027).checks_ok
+
+
+def test_manual_entry_cannot_be_transit_or_unknown_job(journal: Journal) -> None:
+    with pytest.raises(JournalError, match="Převod"):
+        journal.add(entry(date(2027, 1, 2), Account.BANK, "příjem", "1", 7))
+    with pytest.raises(JournalError, match="Zakázka neexistuje"):
+        journal.add(entry(date(2027, 1, 2), Account.BANK, "výdaj", "1", 15, zakazka_id="Z9999-001"))
+
+
+def test_two_equal_transfers_on_one_day_are_not_mixed_up(journal: Journal) -> None:
+    a_out, a_in = journal.transfer(date(2027, 1, 5), Account.BANK, Account.CASH, D("50"), "Výběr")
+    b_out, _b_in = journal.transfer(date(2027, 1, 5), Account.BANK, Account.CASH, D("50"), "Výběr")
+    journal.delete(b_out["id"])
+    assert [r["id"] for r in journal.entries(2027)] == [a_in["id"], a_out["id"]]
+    journal.delete(a_in["id"])
+    assert journal.entries(2027) == []
+
+
+def test_opening_balance_of_a_distant_year(journal: Journal) -> None:
+    # Carried year by year without recursion (any year in range works).
+    report = journal.et_report(2100)
+    assert (report.opening_cash, report.opening_bank) == (D("100.00"), D("500.00"))
+
+
+def test_id_of_deleted_row_is_not_reused(journal: Journal) -> None:
+    first = journal.add(entry(date(2027, 1, 5), Account.CASH, "příjem", "10", 9))
+    journal.delete(first["id"])
+    again = journal.add(entry(date(2027, 1, 6), Account.CASH, "příjem", "10", 9))
+    assert again["id"] != first["id"]  # a bank movement may still name the deleted row
+
+
+# -- warning before cash would go negative (audit 2026-12, round 2) -------------------------
+
+
+def test_cash_shortfall_none_when_cash_suffices(journal: Journal) -> None:
+    # Opening cash 100 Kč.
+    assert journal.cash_shortfall(date(2027, 1, 5), D("100")) is None
+
+
+def test_cash_shortfall_reports_date_and_missing_amount(journal: Journal) -> None:
+    journal.add(entry(date(2027, 1, 3), Account.CASH, "výdaj", "30", 15))
+    short = journal.cash_shortfall(date(2027, 1, 5), D("120.50"))
+    assert short is not None
+    assert (short.datum, short.chybi) == (date(2027, 1, 5), D("50.50"))
+    assert short.message() == (
+        "Pokladna by k 5. 1. 2027 byla v minusu o 50,50\xa0Kč. Chybí příjem nebo vklad?"
+    )
+
+
+def test_cash_shortfall_sees_later_expenses(journal: Journal) -> None:
+    """An expense dated back is fine on its day but leaves later expenses uncovered."""
+    journal.add(entry(date(2027, 3, 1), Account.CASH, "výdaj", "80", 15))
+    short = journal.cash_shortfall(date(2027, 2, 1), D("50"))
+    assert short is not None
+    assert (short.datum, short.chybi) == (date(2027, 3, 1), D("30"))
+
+
+def test_cash_shortfall_counts_same_day_income_and_bank_is_ignored(journal: Journal) -> None:
+    day = date(2027, 4, 1)
+    journal.add(entry(day, Account.CASH, "příjem", "50", 9))
+    journal.add(entry(day, Account.BANK, "výdaj", "400", 15))
+    assert journal.cash_shortfall(day, D("150")) is None
+    assert journal.cash_shortfall(day, D("150.01")) is not None
+
+
+def test_cash_shortfall_runs_into_next_years(journal: Journal) -> None:
+    journal.add(entry(date(2028, 1, 10), Account.CASH, "výdaj", "60", 15))
+    short = journal.cash_shortfall(date(2027, 12, 31), D("50"))
+    assert short is not None
+    assert (short.datum, short.chybi) == (date(2028, 1, 10), D("10"))
+
+
+def test_cash_shortfall_without_replaced_rows(journal: Journal) -> None:
+    """Editing a paid document replaces its row: the old row does not count twice."""
+    old = journal.add(entry(date(2027, 1, 5), Account.CASH, "výdaj", "90", 15))
+    assert journal.cash_shortfall(date(2027, 1, 6), D("90")) is not None
+    assert journal.cash_shortfall(date(2027, 1, 6), D("90"), exclude={old["id"]}) is None
+
+
+def test_cash_shortfall_before_start_or_not_set_up(journal: Journal, tmp_path: Path) -> None:
+    assert journal.cash_shortfall(date(2026, 12, 31), D("1000")) is None
+    bare = Journal(Storage(tmp_path / "other"), FirmaConfig())
+    assert bare.cash_shortfall(date(2027, 1, 5), D("1000")) is None

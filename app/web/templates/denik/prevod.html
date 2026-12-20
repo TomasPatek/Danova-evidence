@@ -21,6 +21,7 @@
       <input type="text" name="kod_transakce" value="{{ v.kod_transakce }}" maxlength="40" autocomplete="off">
     </label>
     <label>Text <span class="muted">(nepovinné)</span> <input type="text" name="popis" value="{{ v.popis }}"></label>
+    {% include "_pokladna_minus.html" %}
     <button type="submit" class="primary">Zapsat převod</button>
   </form>
 </section>

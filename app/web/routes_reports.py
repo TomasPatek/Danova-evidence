@@ -13,12 +13,21 @@ from starlette.responses import RedirectResponse, Response
 from weasyprint import HTML
 from weasyprint.urls import URLFetcher
 
-from app.assets import AssetBook, AssetDraft, AssetError, asset_schedule
+from app.assets import (
+    AssetBook,
+    AssetDraft,
+    AssetError,
+    Disposal,
+    asset_schedule,
+    disposal_expense,
+)
 from app.config import FirmaConfig
-from app.money import format_display_amount, parse_user_amount
+from app.journal import Journal
+from app.money import amount_error, format_display_amount, parse_user_amount
+from app.storage import InvalidYearError, valid_year
 from app.tax.annual import annual_report, to_markdown
 from app.tax.depreciation import GROUPS, DepreciationError, Method
-from app.web.forms import parse_date
+from app.web.forms import parse_date, parse_year
 from app.web.security import verify_csrf
 from app.web.templating import render
 
@@ -35,7 +44,7 @@ def _assets(request: Request) -> AssetBook:
 
 @router.get("/majetek")
 def asset_list(request: Request, rok: str = "") -> Response:
-    year = int(rok) if rok.isdigit() else date.today().year
+    year = parse_year(rok) or date.today().year
     book = _assets(request)
     rows = []
     for a in book.all():
@@ -72,8 +81,8 @@ def _draft(form: dict[str, str]) -> tuple[AssetDraft | None, list[str]]:
     when = parse_date(form.get("datum_porizeni", ""), "datum pořízení", errors)
     try:
         price = parse_user_amount(form.get("vstupni_cena", ""))
-    except ValueError:
-        errors.append("Vstupní cena není platná částka.")
+    except ValueError as exc:
+        errors.append(amount_error(exc, "Vstupní cena", "není platná částka"))
         price = None
     try:
         group = int(form.get("odpisova_skupina", ""))
@@ -98,10 +107,14 @@ async def _form(request: Request) -> dict[str, str]:
 
 
 @router.get("/majetek/novy")
-def asset_new(request: Request, doklad: str = "", nazev: str = "", cena: str = "") -> Response:
+def asset_new(
+    request: Request, doklad: str = "", nazev: str = "", cena: str = "", datum: str = ""
+) -> Response:
+    # From a purchase document: its date, not today (the card may be made months later).
+    when = parse_date(datum, "datum pořízení", []) if datum else None
     v = {
         "nazev": nazev,
-        "datum_porizeni": date.today().isoformat(),
+        "datum_porizeni": (when or date.today()).isoformat(),
         "vstupni_cena": cena,
         "odpisova_skupina": "2",
         "zpusob_odpisu": "rovnoměrný",
@@ -143,6 +156,10 @@ def _detail(request: Request, asset_id: str, status_code: int = 200, **ctx: Any)
         a=a,
         v=v,
         schedule=sched,
+        disposals=list(Disposal),
+        remaining=disposal_expense(a, a["datum_vyrazeni"].year)
+        if a["datum_vyrazeni"] and sched
+        else 0,
         groups=GROUPS,
         methods=Method,
         **ctx,
@@ -173,9 +190,12 @@ async def asset_dispose(request: Request, asset_id: str) -> Response:
     form = await _form(request)
     errors: list[str] = []
     when = parse_date(form.get("datum_vyrazeni", ""), "datum vyřazení", errors, required=False)
+    if when is not None and when > date.today():
+        # Disposal is recorded when it happens; a future one would change future years now.
+        errors.append("Datum vyřazení nesmí být v budoucnosti.")
     if not errors:
         try:
-            _assets(request).dispose(asset_id, when)
+            _assets(request).dispose(asset_id, when, form.get("zpusob_vyrazeni", ""))
         except AssetError as exc:
             errors.append(str(exc))
     if errors:
@@ -185,7 +205,10 @@ async def asset_dispose(request: Request, asset_id: str) -> Response:
 
 @router.post("/majetek/{asset_id}/prerusit/{year}")
 def asset_interrupt(request: Request, asset_id: str, year: int) -> Response:
-    _assets(request).toggle_interruption(asset_id, year)
+    try:
+        _assets(request).toggle_interruption(asset_id, year)
+    except AssetError as exc:
+        return _detail(request, asset_id, status_code=400, errors=[str(exc)])
     return RedirectResponse(f"/majetek/{asset_id}", status_code=303)
 
 
@@ -193,7 +216,7 @@ def asset_interrupt(request: Request, asset_id: str, year: int) -> Response:
 
 
 def _year(rok: str) -> int:
-    return int(rok) if rok.isdigit() else date.today().year
+    return parse_year(rok) or date.today().year
 
 
 @router.get("/prehledy")
@@ -212,6 +235,8 @@ def report_page(request: Request, rok: str = "") -> Response:
 
 @router.get("/prehledy/{year}.md")
 def report_markdown(request: Request, year: int) -> Response:
+    if not valid_year(year):
+        raise InvalidYearError(year)
     firma = FirmaConfig.load(request.app.state.settings.firma_path)
     text = to_markdown(annual_report(request.app.state.storage, firma, year), firma)
     return Response(
@@ -223,6 +248,8 @@ def report_markdown(request: Request, year: int) -> Response:
 
 @router.get("/prehledy/{year}.pdf")
 def report_pdf(request: Request, year: int) -> Response:
+    if not valid_year(year):
+        raise InvalidYearError(year)
     firma = FirmaConfig.load(request.app.state.settings.firma_path)
     report = annual_report(request.app.state.storage, firma, year)
     env = Environment(loader=FileSystemLoader(TEMPLATE_DIR), autoescape=select_autoescape(["html"]))
@@ -245,14 +272,16 @@ def report_pdf(request: Request, year: int) -> Response:
 async def year_lock(request: Request) -> Response:
     form = await _form(request)
     storage = request.app.state.storage
-    try:
-        year = int(form.get("rok", ""))
-    except ValueError:
+    year = parse_year(form.get("rok", ""))
+    if year is None:
         return RedirectResponse("/nastaveni", status_code=303)
     if form.get("akce") == "odemknout":
         if form.get("potvrzeni") != str(year):
             return RedirectResponse(f"/nastaveni?zamek_chyba={year}#zamek", status_code=303)
         storage.set_locked(year, False)
     else:
+        firma = FirmaConfig.load(request.app.state.settings.firma_path)
+        if year not in storage.lockable_years(Journal(storage, firma).start):
+            return RedirectResponse("/nastaveni?zamek_neplatny=1#zamek", status_code=303)
         storage.set_locked(year, True)
     return RedirectResponse("/nastaveni?ulozeno=1#zamek", status_code=303)

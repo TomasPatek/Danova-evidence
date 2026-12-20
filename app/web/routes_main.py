@@ -14,18 +14,34 @@ from app.banks.book import BankBook
 from app.config import FirmaConfig
 from app.invoices.schemas import InvoiceState
 from app.invoices.service import OPEN_STATES, InvoiceService
-from app.jobs import ZAKAZKY_SCHEMA, JobState
+from app.jobs import ZAKAZKY_SCHEMA, is_running
 from app.journal import Journal
 from app.mail.fetch import MailProcessor
-from app.money import sum_money
+from app.money import ZERO, sum_money
+from app.receipts import Receipts, ReceiptState
 from app.received import DocState, ReceivedDocs
 from app.storage import Record
+from app.updates import RELEASES_PAGE, UPDATE_GUIDE, UpdateChecker, state_path
 from app.web.branding import logo_path, theme_path
 from app.web.routes_jobs import job_warnings
 from app.web.security import verify_csrf
 from app.web.templating import render
 
 router = APIRouter(dependencies=[Depends(verify_csrf)])
+
+
+def _updates(request: Request) -> UpdateChecker:
+    settings = request.app.state.settings
+    return UpdateChecker(state_path(settings.data_dir), request.app.state.update_fetch)
+
+
+def _update_context(request: Request) -> dict[str, Any]:
+    checker = _updates(request)
+    return {
+        "update": checker.available() if request.app.state.settings.update_check else None,
+        "update_guide": UPDATE_GUIDE,
+        "releases_page": RELEASES_PAGE,
+    }
 
 
 @router.get("/favicon.ico")
@@ -45,7 +61,7 @@ def dashboard(request: Request) -> Response:
     firma = FirmaConfig.load(request.app.state.settings.firma_path)
     if not firma.aplikace.pruvodce_dokoncen:
         return RedirectResponse("/pruvodce", status_code=303)
-    return render(request, "prehled.html", **_overview(request, firma))
+    return render(request, "prehled.html", **_overview(request, firma), **_update_context(request))
 
 
 def _overview(request: Request, firma: FirmaConfig) -> dict[str, Any]:
@@ -53,6 +69,7 @@ def _overview(request: Request, firma: FirmaConfig) -> dict[str, Any]:
     today = date.today()
     invoices = svc.all_invoices()
     unpaid = [i for i in invoices if i["stav"] in OPEN_STATES]
+    paid = svc.paid_amounts()
     overdue = [i for i in unpaid if i["datum_splatnosti"] < today]
     this_year = [
         i
@@ -60,21 +77,31 @@ def _overview(request: Request, firma: FirmaConfig) -> dict[str, Any]:
         if i["datum_vystaveni"].year == today.year and i["stav"] != InvoiceState.CANCELLED
     ]
     jobs = request.app.state.storage.table(ZAKAZKY_SCHEMA).all()
-    running = [j for j in jobs if j["stav"] in (JobState.INQUIRY, JobState.IN_PROGRESS)]
+    # Work still going on, also when a deposit invoice is already issued (or paid).
+    running = [j for j in jobs if is_running(j)]
     received = ReceivedDocs(request.app.state.storage, firma)
     docs = received.all()
     booked = [d for d in docs if d["stav"] != DocState.REVIEW]
+    receipts = Receipts(request.app.state.storage, firma).all()
     warn_jobs = [
         j
         for j in jobs
         if job_warnings(
-            j, svc_job(invoices, j["id"]), [d for d in booked if d["zakazka_id"] == j["id"]]
+            j,
+            svc_job(invoices, j["id"]),
+            [d for d in booked if d["zakazka_id"] == j["id"]],
+            [r for r in receipts if r["zakazka_id"] == j["id"]],
         )
     ]
     journal = Journal(request.app.state.storage, firma)
     report = journal.et_report(today.year) if journal.ready else None
     return {
-        "unpaid_sum": sum_money(i["castka"] for i in unpaid),
+        "receipt_queue": sum(1 for r in receipts if r["stav"] == ReceiptState.REVIEW),
+        "receipt_waiting": sum(1 for r in receipts if r["stav"] == ReceiptState.WAITING),
+        # Partial payments are already in the cash book: only the rest is owed.
+        "unpaid_sum": sum_money(
+            max(i["castka"] - paid.get(i["cislo"], ZERO), ZERO) for i in unpaid
+        ),
         "unpaid_count": len(unpaid),
         "overdue": sorted(overdue, key=lambda i: i["datum_splatnosti"]),
         "invoiced_year": sum_money(i["castka"] for i in this_year),
@@ -83,7 +110,9 @@ def _overview(request: Request, firma: FirmaConfig) -> dict[str, Any]:
         "running_jobs": len(running),
         "warn_jobs": warn_jobs,
         "queue_count": sum(1 for d in docs if d["stav"] == DocState.REVIEW),
-        "unpaid_docs": [d for d in docs if d["stav"] == DocState.CONFIRMED],
+        "unpaid_docs": [
+            d for d in docs if d["stav"] == DocState.CONFIRMED and not d["navazuje_na"]
+        ],
         "journal_report": report,
         "bank_open": len(BankBook(request.app.state.storage, firma).open_movements()),
         "balance": Balances(request.app.state.storage, firma).latest(),
@@ -100,12 +129,27 @@ def svc_job(invoices: list[Record], job_id: str) -> list[Record]:
 @router.get("/nastaveni")
 def settings_page(request: Request) -> Response:
     storage = request.app.state.storage
+    firma = FirmaConfig.load(request.app.state.settings.firma_path)
+    lockable = storage.lockable_years(Journal(storage, firma).start)
     return render(
         request,
         "nastaveni.html",
         locked_years=storage.locked_years(),
+        lockable_years=lockable,
         lock_default=date.today().year - 1,
+        update_check=request.app.state.settings.update_check,
+        update_state=_updates(request).state(),
+        **_update_context(request),
     )
+
+
+@router.post("/nastaveni/aktualizace")
+def check_updates(request: Request) -> Response:
+    """Check for a new version right now (the button in Nastavení)."""
+    if not request.app.state.settings.update_check:
+        return RedirectResponse("/nastaveni#verze", status_code=303)
+    _updates(request).check()
+    return RedirectResponse("/nastaveni?zkontrolovano=1#verze", status_code=303)
 
 
 @router.get("/branding/theme.css")

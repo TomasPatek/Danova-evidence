@@ -63,6 +63,9 @@ a nemá být.
    ```
 
 8. Otevřete v prohlížeči `http://<IP-adresa-serveru>:8000`, zadejte kód a projděte průvodce.
+   K hotovým krokům se vrátíte tlačítkem *Zpět* nebo kliknutím na krok nahoře.
+   Dokud průvodce nedokončíte, ostatní stránky vás vrátí na krok, ve kterém chybí údaje
+   (firma nebo bankovní účet). Bez nich by faktury neměly povinné náležitosti.
 
 ### Varianta: hotový image místo sestavení
 
@@ -73,7 +76,7 @@ a podobné (arm64). Nemusíte ho pak sestavovat, což ušetří čas a místo na
 2. Do `.env` přidejte:
 
    ```sh
-   APP_IMAGE=ghcr.io/tomaspatek/danova-evidence:1.4.0
+   APP_IMAGE=ghcr.io/tomaspatek/danova-evidence:2.0.0
    APP_PULL_POLICY=missing
    ```
 
@@ -119,6 +122,10 @@ přihlašovací stránka. Po přepnutí iPhonu na mobilní data se stránka **ne
 
 - **`permission denied` v logu při zápisu do `/data` nebo `/config`:** složky patří jinému
   uživateli. Opravíte příkazem `sudo chown -R $(id -u):$(id -g) data config`.
+- **„Příliš mnoho pokusů se špatným kódem“:** po 10 špatných kódech pro první spuštění
+  aplikace další pokusy na 15 minut odmítne. Počkejte a opište kód z logu znovu
+  (rozlišuje velká písmena), případně restartujte aplikaci (`docker compose restart app`);
+  restart vygeneruje nový kód, pokud ho nemáte pevně v `SETUP_TOKEN`.
 - **Přihlášení se „neudrží“, stále se vrací přihlašovací stránka:** v `.env` je
   `COOKIE_SECURE=true`. Při přístupu přes `http://` musí být `false`.
 - **Kód pro první spuštění není v logu:** heslo už je nastavené. Pokud ho neznáte, smažte

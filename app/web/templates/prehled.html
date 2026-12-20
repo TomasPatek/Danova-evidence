@@ -3,11 +3,19 @@
 <div class="page-head">
   <h1>Přehled</h1>
   <div class="actions">
-    <a class="button" href="/doklady#foto">Vyfotit účtenku</a>
+    <form method="post" action="/doklady/nahrat" enctype="multipart/form-data" class="inline photo-quick" data-autosubmit>
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+      <input type="hidden" name="zdroj" value="foto">
+      <label class="button camera">Vyfotit účtenku
+        <input type="file" name="soubory" accept="image/*" capture="environment" required>
+      </label>
+      <noscript><button type="submit">Nahrát fotku</button></noscript>
+    </form>
     <a class="button" href="/zakazky/nova">Nová zakázka</a>
     <a class="button primary" href="/faktury/nova">Nová faktura</a>
   </div>
 </div>
+{% if update %}<div class="alert alert-info update-available" role="status">Je k dispozici nová verze aplikace <strong>{{ update.latest }}</strong> (běží {{ app_version }}). <a href="{{ update.url }}" rel="noopener noreferrer">Co je nového</a> · <a href="{{ update_guide }}" rel="noopener noreferrer">Jak aktualizovat</a></div>{% endif %}
 {% with back = "/" %}{% include "banka/_nezname_maily.html" %}{% endwith %}
 <div class="grid">
   <section class="card">
@@ -28,7 +36,9 @@
       <dt>Vyfakturováno</dt><dd>{{ invoiced_year | czk }}</dd>
       <dt>Uhrazeno</dt><dd>{{ paid_year | czk }}</dd>
     </dl>
-    <p><a href="/faktury">Všechny faktury</a></p>
+    {% if receipt_queue %}<p><a class="button primary" href="/uctenky?filtr=kontrola">Účtenky EET ke kontrole: {{ receipt_queue }}</a></p>{% endif %}
+    {% if receipt_waiting %}<p><a href="/uctenky?filtr=cekajici">Účtenky čekající na platbu z banky: {{ receipt_waiting }}</a></p>{% endif %}
+    <p><a href="/faktury">Všechny faktury</a> · <a href="/faktury#uctenky">Účtenky EET</a></p>
   </section>
   <section class="card">
     <h2>Zakázky</h2>

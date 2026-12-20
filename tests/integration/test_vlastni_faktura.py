@@ -136,3 +136,34 @@ def test_take_over_errors(ready: TestClient) -> None:
     assert "Částka není platné číslo" in resp.text and "Vyplňte, co fakturujete" in resp.text
     resp = ready.post(f"{location}/prevzit", data=take_over_data(ready, cislo="AB-1"))
     assert resp.status_code == 400 and "číselné řadě" in resp.text
+
+
+def test_invoice_paid_in_cash_is_taken_over_as_paid(ready: TestClient) -> None:
+    paid_pdf = FIXTURE.with_name("vydana-airbank-hotove.pdf")
+    resp = ready.post(
+        "/doklady/nahrat",
+        data={"csrf_token": token(ready)},
+        files=[("soubory", ("faktura.pdf", paid_pdf.read_bytes(), "application/pdf"))],
+    )
+    location = resp.headers["location"]
+    page = ready.get(location).text
+    # "Forma úhrady: hotově", "Zaplaceno": the payment is offered, ticked.
+    assert 'name="uhrazeno" value="1" checked' in page
+    assert '<option value="hotovost" selected' in page
+    data = take_over_data(
+        ready,
+        cislo="20260043",
+        vs="20260043",
+        nazev="Marie Hotová",
+        datum_vystaveni="2026-11-06",
+        datum_splatnosti="2026-11-20",
+        castka="1 150,00",
+        popis="Výměna termostatu trouby",
+        uhrazeno="1",
+        datum_uhrady="2026-11-06",
+        zpusob_uhrady="hotovost",
+    )
+    resp = ready.post(f"{location}/prevzit", data=data)
+    assert resp.status_code == 303, resp.text
+    detail = ready.get("/faktury/20260043").text
+    assert "uhrazena" in detail and "PPD1/26" in detail

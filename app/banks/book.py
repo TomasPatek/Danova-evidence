@@ -18,6 +18,9 @@ from app.banks.ucet import account_key
 from app.config import FirmaConfig
 from app.invoices.service import OPEN_STATES, InvoiceError, InvoiceService
 from app.journal import Account, EntryDraft, Journal, JournalError, PaymentMethod
+from app.money import format_display_amount
+from app.receipts import ReceiptError, Receipts, is_receipt_id
+from app.receipts import summary as receipt_summary
 from app.received import DocState, ReceivedDocs, ReceivedError
 from app.storage import CsvTable, Record, Storage
 from app.storage.atomic import file_lock
@@ -72,8 +75,8 @@ class BankError(ValueError):
 
 @dataclass(frozen=True)
 class Candidate:
-    kind: str  # "faktura" | "doklad"
-    target: str  # invoice number or document id
+    kind: str  # "faktura" | "doklad" | "uctenka"
+    target: str  # invoice number, document id or receipt id
     label: str
     amount: Decimal
     exact: bool  # VS and amount match -> safe to match automatically
@@ -82,12 +85,12 @@ class Candidate:
 
 
 def _seq(movement_id: str) -> int:
-    m = re.match(r"^BP\d{4}-(\d+)$", movement_id)
+    m = re.match(r"^BP[0-9]{4}-([0-9]+)$", movement_id)
     return int(m.group(1)) if m else 0
 
 
 def year_of(movement_id: str) -> int | None:
-    m = re.match(r"^BP(\d{4})-\d+$", movement_id)
+    m = re.match(r"^BP([0-9]{4})-[0-9]+$", movement_id)
     return int(m.group(1)) if m else None
 
 
@@ -101,6 +104,7 @@ class BankBook:
         self.firma = firma
         self.invoices = InvoiceService(storage, firma)
         self.docs = ReceivedDocs(storage, firma)
+        self.receipts = Receipts(storage, firma)
         self.journal = Journal(storage, firma)
 
     def table(self, year: int) -> CsvTable:
@@ -115,7 +119,7 @@ class BankBook:
                 int(p.name)
                 for p in data.iterdir()
                 if p.is_dir()
-                and re.fullmatch(r"\d{4}", p.name)
+                and re.fullmatch(r"[0-9]{4}", p.name)
                 and (p / BANKA_SCHEMA.name).exists()
             ),
             reverse=True,
@@ -207,9 +211,9 @@ class BankBook:
                     if amount == rest:
                         note = ""
                     elif amount < rest:
-                        note = f"částečná úhrada, zbývá {rest - amount} Kč"
+                        note = f"částečná úhrada, zbývá {format_display_amount(rest - amount)}"
                     else:
-                        note = f"přeplatek {amount - rest} Kč"
+                        note = f"přeplatek {format_display_amount(amount - rest)}"
                     out.append(
                         Candidate(
                             "faktura",
@@ -231,6 +235,19 @@ class BankBook:
                             note="sedí jen částka",
                         )
                     )
+            # EET receipts paid by QR code or card: no variable symbol, only the amount
+            # and a few days after the receipt.
+            for r in self.receipts.bank_candidates(m["datum"], amount):
+                out.append(
+                    Candidate(
+                        "uctenka",
+                        r["id"],
+                        f"Účtenka {r['cislo']} – {receipt_summary(r, 60)}",
+                        amount,
+                        exact=False,
+                        note="sedí částka a datum účtenky",
+                    )
+                )
         else:
             for d in self.docs.all():
                 if d["navazuje_na"]:
@@ -282,15 +299,18 @@ class BankBook:
                                 note=(
                                     "už zaplaceno kartou se stejným kódem transakce"
                                     if d["castka"] == amount
-                                    else f"stejný kód transakce, ale doklad je na {d['castka']} Kč"
+                                    else "stejný kód transakce, ale doklad je na "
+                                    f"{format_display_amount(d['castka'])}"
                                 ),
                             )
                         )
                         continue
                     if d["castka"] != amount:
                         continue
+                    own_numbers = {d["id"], d["interni_cislo"]} - {""}
                     no_code = any(
-                        r["ucet"] == Account.BANK and r["cislo_dokladu"] == d["id"] for r in rows
+                        r["ucet"] == Account.BANK and r["cislo_dokladu"] in own_numbers
+                        for r in rows
                     )
                     near = abs((m["datum"] - d["datum_uhrady"]).days) <= CARD_DAYS
                     if no_code and near:
@@ -315,15 +335,23 @@ class BankBook:
 
     @staticmethod
     def _doc_label(d: Record) -> str:
-        return f"{d['id']} – {d['dodavatel_nazev']}" + (f" ({d['popis']})" if d["popis"] else "")
+        label = f"{d['interni_cislo'] or d['id']} – {d['dodavatel_nazev']}"
+        return label + (f" ({d['popis']})" if d["popis"] else "")
 
     def auto_match(self, m: Record) -> Record:
-        """Match only when exactly one candidate has the same VS and amount."""
+        """Match only when exactly one candidate has the same VS and amount.
+
+        An EET receipt (no VS) is matched only when it is the one and only candidate:
+        one waiting receipt with the amount in its date window and no invoice that fits.
+        """
         if m["stav"] != MatchState.OPEN:
             return m
-        exact = [c for c in self.candidates(m) if c.exact]
+        candidates = self.candidates(m)
+        exact = [c for c in candidates if c.exact]
         if len(exact) == 1:
             return self.match(m["id"], exact[0].kind, exact[0].target)
+        if len(candidates) == 1 and candidates[0].kind == "uctenka":
+            return self.match(m["id"], "uctenka", candidates[0].target)
         return m
 
     # -- actions -------------------------------------------------------------------
@@ -371,6 +399,17 @@ class BankBook:
                     ]
                     if not rows:
                         raise BankError("Doklad byl zaplacen jinak než z účtu.")
+                    # A row already paired with another movement is not free (a stale page
+                    # could offer the same document twice).
+                    taken = {
+                        i
+                        for _, other in self.journal.bank_movements_of({r["id"] for r in rows})
+                        if other["id"] != m["id"]
+                        for i in other["denik_id"].split(",")
+                    }
+                    rows = [r for r in rows if r["id"] not in taken]
+                    if not rows:
+                        raise BankError("Platba dokladu už je spárovaná s jiným pohybem v bance.")
                     known = [r for r in rows if r["cislo_dokladu"] == code]
                     if known:
                         return self._done(m, target, [known[0]["id"]], note=CODE_KNOWN_NOTE)
@@ -384,9 +423,16 @@ class BankBook:
                     PaymentMethod.CARD if "kart" in m["popis"].lower() else PaymentMethod.TRANSFER
                 )
                 self.docs.pay(target, m["datum"], method, code)
+            elif kind == "uctenka":
+                if m["smer"] != Direction.IN:
+                    raise BankError("Účtenku lze spárovat jen s příchozí platbou.")
+                ids = self.receipts.pay_from_bank(
+                    target, m["datum"], m["castka"], code, card="kart" in m["popis"].lower()
+                )
+                return self._done(m, target, ids)
             else:
                 raise BankError("Neznámý typ párování.")
-        except (InvoiceError, ReceivedError, JournalError) as exc:
+        except (InvoiceError, ReceivedError, JournalError, ReceiptError) as exc:
             raise BankError(str(exc)) from exc
         new = [r["id"] for r in self.journal.for_document(target) if r["id"] not in before]
         return self._done(m, target, new)
@@ -448,21 +494,31 @@ class BankBook:
         if m["stav"] == MatchState.OPEN:
             return m
         target = m["parovani"]
-        if m["stav"] == MatchState.MATCHED:
-            if target and self.invoices.get(target) is not None:
-                self.invoices.mark_unpaid(target)
-            elif target and self.docs.get(target) is not None:
-                if m["poznamka"] == CODE_KNOWN_NOTE:
-                    pass  # the code was typed in when paying: the document stays as it was
-                elif m["poznamka"] == ATTACHED_NOTE:
-                    # Only the code was attached: give the row its document number back.
-                    for entry_id in filter(None, m["denik_id"].split(",")):
-                        self.journal.set_number(entry_id, target)
+        try:
+            if m["stav"] == MatchState.MATCHED:
+                if target and self.invoices.get(target) is not None:
+                    # Only this movement's payment; other (partial) payments stay.
+                    self.invoices.remove_payment(
+                        target, list(filter(None, m["denik_id"].split(",")))
+                    )
+                elif target and self.docs.get(target) is not None:
+                    if m["poznamka"] == CODE_KNOWN_NOTE:
+                        pass  # the code was typed in when paying: the document stays as it was
+                    elif m["poznamka"] == ATTACHED_NOTE:
+                        # Only the code was attached: give the row its document number back.
+                        doc = self.docs.get(target) or {}
+                        number = doc.get("interni_cislo") or target
+                        for entry_id in filter(None, m["denik_id"].split(",")):
+                            self.journal.set_number(entry_id, number)
+                    else:
+                        self.docs.unpay(target)
+                elif target and is_receipt_id(target) and self.receipts.get(target) is not None:
+                    self.receipts.unpay_from_bank(target)
                 else:
-                    self.docs.unpay(target)
-            else:
-                for entry_id in filter(None, m["denik_id"].split(",")):
-                    self.journal.delete(entry_id)
+                    for entry_id in filter(None, m["denik_id"].split(",")):
+                        self.journal.delete(entry_id)
+        except (InvoiceError, ReceivedError, JournalError, ReceiptError) as exc:
+            raise BankError(str(exc)) from exc
         return self.table(year_of(m["id"]) or 0).update(
             m["id"], {"stav": MatchState.OPEN.value, "parovani": "", "denik_id": "", "poznamka": ""}
         )

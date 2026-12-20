@@ -27,6 +27,17 @@ from app.storage.atomic import atomic_write_text, file_lock
 log = logging.getLogger(__name__)
 
 STATE_FILE = "zaloha.json"
+# Working files of restic (cache, restore staging) live on the data volume: the container's
+# /tmp is a RAM-backed tmpfs wiped on every restart. The folder is excluded from backups.
+CACHE_DIR = ".cache"
+# Where a forced restore moves the data it replaces (``.pred-obnovou-20270102-023001``).
+ASIDE_PREFIX = ".pred-obnovou-"
+# Entries a restore leaves in place: restic's own cache, and the rclone configuration the
+# restore itself is running with (it is needed to reach the repository at all).
+KEEP_ON_RESTORE: dict[str, frozenset[str]] = {
+    "data": frozenset({CACHE_DIR}),
+    "config": frozenset({"rclone"}),
+}
 TIMEOUT_S = 6 * 3600
 # restic forget: how many snapshots to keep.
 RETENTION = (
@@ -59,6 +70,10 @@ def run_command(args: Sequence[str], env: dict[str, str]) -> CommandResult:
         [exe, *args[1:]], env=env, capture_output=True, text=True, timeout=TIMEOUT_S, check=False
     )
     return CommandResult(proc.returncode, proc.stdout, proc.stderr)
+
+
+def cache_dir(settings: Settings) -> Path:
+    return settings.data_dir / CACHE_DIR
 
 
 def configured(settings: Settings) -> bool:
@@ -99,7 +114,7 @@ class Backup:
             "HOME": tempfile.gettempdir(),
             "RESTIC_REPOSITORY": self.s.backup_repository,
             "RESTIC_PASSWORD": self.s.restic_password,
-            "RESTIC_CACHE_DIR": str(Path(tempfile.gettempdir()) / "restic-cache"),
+            "RESTIC_CACHE_DIR": str(cache_dir(self.s) / "restic"),
             "RCLONE_CONFIG": str(self.s.config_dir / "rclone" / "rclone.conf"),
         }
         return env
@@ -145,6 +160,8 @@ class Backup:
                     "danova-evidence",
                     "--exclude",
                     "*.lock",
+                    "--exclude",
+                    str(cache_dir(self.s)),
                     str(self.s.data_dir),
                     str(self.s.config_dir),
                 ],
@@ -208,38 +225,105 @@ def _local_time(text: str) -> str:
     return moment.strftime("%Y-%m-%d %H:%M:%S")
 
 
+class RestoreRefused(Exception):
+    """The target folders already hold data and the restore was not forced (Czech message)."""
+
+
+# Created automatically by every start (also by the restore command itself, when SECRET_KEY
+# is not set in .env): it does not make a folder "hold data".
+AUTO_CREATED = frozenset({".secret_key"})
+
+
+def _live_entries(
+    folder: Path, keep: frozenset[str], ignore: frozenset[str] = frozenset()
+) -> list[Path]:
+    """Entries a restore would replace (lock files and earlier set-aside data excluded)."""
+    if not folder.is_dir():
+        return []
+    return sorted(
+        p
+        for p in folder.iterdir()
+        if p.name not in keep
+        and p.name not in ignore
+        and not p.name.startswith(ASIDE_PREFIX)
+        and not p.name.endswith(".lock")
+    )
+
+
 def restore_into(
-    settings: Settings, runner: Runner = run_command, snapshot: str = "latest"
+    settings: Settings,
+    runner: Runner = run_command,
+    snapshot: str = "latest",
+    force: bool = False,
 ) -> CommandResult:
     """Restore a snapshot into the data and config folders of ``settings``.
 
     This is the procedure of docs/zalohovani.md:
     ``docker compose run --rm app python -m app.backup obnovit``.
+
+    Folders that already hold data are refused unless ``force`` is set. With ``force`` the
+    snapshot is first restored into a staging folder; only when that succeeds is the
+    current content moved aside to ``.pred-obnovou-<time>`` (never deleted) and the
+    restored content moved in. Files missing from the snapshot therefore do not survive
+    in the restored folders.
     """
-    with tempfile.TemporaryDirectory(prefix="obnova-") as tmp:
+    folders = (
+        (settings.data_dir, KEEP_ON_RESTORE["data"]),
+        (settings.config_dir, KEEP_ON_RESTORE["config"]),
+    )
+    occupied = [str(f) for f, keep in folders if _live_entries(f, keep, AUTO_CREATED)]
+    if occupied and not force:
+        raise RestoreRefused(
+            f"Složky {' a '.join(occupied)} nejsou prázdné. Obnova by přepsala současná data; "
+            "pokud to opravdu chcete, spusťte ji s volbou --prepsat (současná data se "
+            "přesunou do složky .pred-obnovou-…)."
+        )
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    staging = cache_dir(settings) / f"obnova-{stamp}"
+    staging.mkdir(parents=True, exist_ok=True)
+    try:
         result = runner(
-            ["restic", "restore", snapshot, "--target", tmp], Backup(settings, runner).env()
+            ["restic", "restore", snapshot, "--target", str(staging)],
+            Backup(settings, runner).env(),
         )
         if result.returncode != 0:
             return result
-        restored = Path(tmp)
-        for folder in (settings.data_dir, settings.config_dir):
-            source = restored / folder.relative_to(folder.anchor)
-            if source.is_dir():
-                folder.mkdir(parents=True, exist_ok=True)
-                shutil.copytree(source, folder, dirs_exist_ok=True)
+        for folder, keep in folders:
+            source = staging / folder.relative_to(folder.anchor)
+            if not source.is_dir():
+                continue
+            folder.mkdir(parents=True, exist_ok=True)
+            live = _live_entries(folder, keep)
+            if live:
+                aside = folder / f"{ASIDE_PREFIX}{stamp}"
+                aside.mkdir()
+                for entry in live:
+                    entry.rename(aside / entry.name)
+                log.warning("Restore: previous content of %s moved to %s", folder, aside)
+            for entry in sorted(source.iterdir()):
+                if entry.name in keep and (folder / entry.name).exists():
+                    continue
+                # Same volume for /data (a rename); a copy across volumes for /config.
+                shutil.move(entry, folder / entry.name)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     return result
 
 
 def main(argv: Sequence[str]) -> int:
-    """``python -m app.backup [zalohovat|obnovit [snapshot]]``"""
+    """``python -m app.backup [zalohovat|obnovit [snapshot] [--prepsat]]``"""
     settings = Settings.from_env()
     if not configured(settings):
         print("Záloha není nastavená: doplňte BACKUP_REPOSITORY a RESTIC_PASSWORD v .env.")
         return 2
     if argv and argv[0] == "obnovit":
-        snapshot = argv[1] if len(argv) > 1 else "latest"
-        result = restore_into(settings, snapshot=snapshot)
+        args = [a for a in argv[1:] if a != "--prepsat"]
+        snapshot = args[0] if args else "latest"
+        try:
+            result = restore_into(settings, run_command, snapshot, force="--prepsat" in argv[1:])
+        except RestoreRefused as exc:
+            print("Obnova neproběhla:", exc)
+            return 3
         if result.returncode != 0:
             print("Obnova selhala:", (result.stderr or result.stdout).strip().splitlines()[:1])
             return 1

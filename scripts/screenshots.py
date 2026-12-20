@@ -38,6 +38,7 @@ SHOTS = [
     ("banka.png", "/banka", {"width": 1280, "height": 900}, "light"),
     ("rocni-prehled.png", "/prehledy", {"width": 1280, "height": 900}, "light"),
     ("doklady-mobil.png", "/doklady", {"width": 390, "height": 844}, "light"),
+    ("uctenka-detail.png", "/uctenky/{receipt}", {"width": 1280, "height": 900}, "light"),
 ]
 
 
@@ -67,7 +68,11 @@ def main() -> None:
             page.goto(
                 url
                 + path.format(
-                    first=first_invoice(url), job=first_job(), doc=f"PD{date.today().year}-002"
+                    first=first_invoice(url),
+                    job=first_job(),
+                    doc=f"PD{date.today().year}-002",
+                    # The demo receipt waiting for review (issued yesterday, see demo.seed).
+                    receipt=f"U{(date.today() - timedelta(days=1)).year}-0002",
                 )
             )
             page.wait_for_load_state("networkidle")

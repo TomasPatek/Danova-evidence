@@ -22,7 +22,7 @@
       <td><a href="/zakazky/{{ r.job.id }}">{{ r.job.id }}</a></td>
       <td>{{ r.job.nazev }}{% for w in r.warnings %}<br><span class="warn">⚠ {{ w }}</span>{% endfor %}</td>
       <td class="hide-mobile">{{ r.contact.nazev if r.contact else "" }}</td>
-      <td><span class="badge">{{ r.job.stav }}</span></td>
+      <td><span class="badge">{{ r.job.stav }}</span>{% if r.job.stav != r.work.value and r.work.value != "dokončeno" %}<br><span class="muted">práce: {{ r.work.value }}</span>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

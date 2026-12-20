@@ -1,0 +1,7 @@
+{% if cash_warning %}
+<div class="alert alert-warning" role="alert" id="pokladna-minus">
+  <p><strong>{{ cash_warning }}</strong></p>
+  <p>Zkontrolujte datum a částku, nebo nejdřív zapište chybějící příjem do pokladny (tržbu, vklad, výběr z účtu). Pokud je vše správně, uložte přesto.</p>
+  <button type="submit" name="pokladna_minus" value="1">Přesto uložit</button>
+</div>
+{% endif %}

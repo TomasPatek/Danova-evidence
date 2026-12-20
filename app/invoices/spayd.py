@@ -29,8 +29,13 @@ def _clean(text: str, limit: int) -> str:
     ascii_text = (
         unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").upper()
     )
-    ascii_text = " ".join(ascii_text.split())[:limit]
-    return ascii_text.replace("*", "%2A")
+    out = ""
+    for ch in " ".join(ascii_text.split()):
+        piece = "%2A" if ch == "*" else ch
+        if len(out) + len(piece) > limit:
+            break  # the limit counts the escaped text; never cut an escape in half
+        out += piece
+    return out
 
 
 def build_spayd(
@@ -47,9 +52,11 @@ def build_spayd(
         raise SpaydError("neplatný IBAN")
     amount = round_money(amount)
     am = f"{amount:f}"
-    if amount <= 0 or len(am) > 10:
-        raise SpaydError("částka musí být kladná a mít nejvýše 10 znaků")
-    if not re.fullmatch(r"\d{1,10}", vs):
+    if amount <= 0:
+        raise SpaydError("částka musí být kladná")
+    if len(am) > 10:
+        raise SpaydError("standard QR Platba dovoluje částku nejvýš 9 999 999,99 Kč")
+    if not re.fullmatch(r"[0-9]{1,10}", vs):
         raise SpaydError("variabilní symbol musí mít 1 až 10 číslic")
     if not re.fullmatch(r"[A-Z]{3}", currency):
         raise SpaydError("neplatný kód měny")

@@ -139,7 +139,7 @@ def test_confirm_with_payment_writes_expense(
         15,
         D("829.00"),
     )
-    assert row["cislo_dokladu"] == rec["id"]
+    assert row["cislo_dokladu"] == "V2027-0001"  # internal number, not the PD id
     assert row["zakazka_id"] == "Z2027-001"
     assert row["popis"] == "Ohřívač vody – Spotřebiče Pokus s.r.o."
     # Editing the paid document replaces the cash book row.
@@ -577,3 +577,79 @@ def test_foreign_iban_and_czech_account_are_accepted(docs: ReceivedDocs) -> None
 )
 def test_entry_text_names_the_supplier_once(popis: str, supplier: str, expected: str) -> None:
     assert entry_text(popis, supplier) == expected
+
+
+# -- internal numbering V2027-0001 (gap-free series of confirmed documents) ------------
+
+
+def test_internal_number_is_given_on_confirming_in_order(docs: ReceivedDocs) -> None:
+    first = docs.upload((FIXTURES / "faktura-radky.pdf").read_bytes(), today=TODAY)
+    second = docs.upload((FIXTURES / "faktura-qr.pdf").read_bytes(), today=TODAY)
+    assert first["interni_cislo"] == second["interni_cislo"] == ""  # queued: no number yet
+    # Confirmed in a different order than uploaded: the series follows confirming.
+    b = docs.confirm(second["id"], confirmation(cislo_dodavatele="B-1", vs="1"), today=TODAY)
+    a = docs.confirm(first["id"], confirmation(cislo_dodavatele="A-1", vs="2"), today=TODAY)
+    assert (b["interni_cislo"], a["interni_cislo"]) == ("V2027-0001", "V2027-0002")
+    manual = docs.confirm(None, confirmation(cislo_dodavatele="C-1", vs="3"), today=TODAY)
+    assert manual["interni_cislo"] == "V2027-0003"
+    # Editing keeps the number.
+    edited = docs.confirm(a["id"], confirmation(cislo_dodavatele="A-1", vs="4"), today=TODAY)
+    assert edited["interni_cislo"] == "V2027-0002"
+
+
+def test_discarded_upload_leaves_no_gap(docs: ReceivedDocs) -> None:
+    wrong = docs.upload((FIXTURES / "faktura-radky.pdf").read_bytes(), today=TODAY)
+    docs.discard(wrong["id"])
+    rec = docs.confirm(None, confirmation(), today=TODAY)
+    assert rec["interni_cislo"] == "V2027-0001"  # PD id has a gap, V does not
+
+
+def test_numbered_document_keeps_number_and_cannot_be_deleted(docs: ReceivedDocs) -> None:
+    first = docs.confirm(None, confirmation(), today=TODAY)
+    second = docs.confirm(None, confirmation(cislo_dodavatele="2027000124", vs="124"), today=TODAY)
+    linked = docs.link(second["id"], first["id"])  # the user says: the same payment
+    assert linked["interni_cislo"] == "V2027-0002"
+    back = docs.unlink(linked["id"])
+    assert (back["stav"], back["interni_cislo"]) == ("ke kontrole", "V2027-0002")
+    with pytest.raises(ReceivedError, match="V2027-0002"):
+        docs.discard(linked["id"])
+
+
+def test_linking_a_queued_document_numbers_it(docs: ReceivedDocs) -> None:
+    first = docs.confirm(None, confirmation(), today=TODAY)
+    queued = docs.upload((FIXTURES / "faktura-qr.pdf").read_bytes(), today=TODAY)
+    if queued["navazuje_na"]:
+        docs.unlink(queued["id"])
+    linked = docs.link(queued["id"], first["id"])
+    assert linked["stav"] != "ke kontrole"
+    assert linked["interni_cislo"] == "V2027-0002"
+
+
+def test_bank_payment_row_uses_internal_number(docs: ReceivedDocs, storage: Storage) -> None:
+    rec = docs.confirm(None, confirmation(), today=TODAY)
+    docs.pay(rec["id"], date(2027, 1, 20), PaymentMethod.TRANSFER)
+    (row,) = Journal(storage, docs.firma).for_document(rec["id"])
+    assert row["cislo_dokladu"] == "V2027-0001"
+
+
+def test_backfill_numbers_confirmed_documents_in_pd_order(
+    docs: ReceivedDocs, storage: Storage
+) -> None:
+    a = docs.confirm(None, confirmation(cislo_dodavatele="A", vs="1"), today=TODAY)
+    queued = docs.upload((FIXTURES / "faktura-radky.pdf").read_bytes(), today=TODAY)
+    b = docs.confirm(None, confirmation(cislo_dodavatele="B", vs="2"), today=TODAY)
+    # As written by an older version: no internal numbers at all.
+    for rec in (a, b):
+        docs.table(2027).update(rec["id"], {"interni_cislo": ""})
+    old = docs.confirm(None, confirmation(cislo_dodavatele="O", vs="3"), today=date(2026, 6, 1))
+    docs.table(2026).update(old["id"], {"interni_cislo": ""})
+    storage.set_locked(2026, True)
+
+    assert docs.backfill_internal_numbers() == 2
+    numbers = {r["id"]: r["interni_cislo"] for r in docs.all()}
+    assert numbers[a["id"]] == "V2027-0001" and numbers[b["id"]] == "V2027-0002"
+    assert numbers[queued["id"]] == ""  # still waiting for review
+    assert numbers[old["id"]] == ""  # locked year is left as it is
+    assert docs.backfill_internal_numbers() == 0  # idempotent
+    nxt = docs.confirm(None, confirmation(cislo_dodavatele="N", vs="4"), today=TODAY)
+    assert nxt["interni_cislo"] == "V2027-0003"

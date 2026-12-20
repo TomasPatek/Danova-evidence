@@ -45,7 +45,7 @@ tiskopis Baloušek ET 328 (sloupce 1–23), takže součty můžete porovnat s p
 
 - **Pohyb na účtu:** kód transakce z notifikace banky. Zadáte ho do pole *Kód transakce* při
   úhradě faktury, dokladu nebo u ručního zápisu. Když ho nevyplníte, použije se číslo faktury
-  nebo přijatého dokladu, u pohybu bez dokladu `B1`, `B2`…
+  nebo interní číslo přijatého dokladu (`V2027-0001`), u pohybu bez dokladu `B1`, `B2`…
 - **Pokladna:** příjmový `PPD1/27` nebo výdajový `VPD1/27` pokladní doklad (pořadové číslo /
   poslední dvojčíslí roku; každý rok začíná od 1). Čísluje aplikace sama v pořadí zadání.
   Když číslo nesedí s papírovým dokladem, opravíte ho odkazem *Opravit číslo* u zápisu

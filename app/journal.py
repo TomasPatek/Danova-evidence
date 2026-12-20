@@ -136,6 +136,8 @@ class EntryDraft:
     poznamka: str = ""
     # Bank "Kód transakce" (Air Bank notification); becomes the document number of bank rows.
     kod_transakce: str = ""
+    # Number shown in column b instead of ``doklad_id`` (internal number of a received document).
+    cislo_dokladu: str = ""
 
 
 _TRANSACTION_CODE_RE = re.compile(r"[\w./-]{1,40}")
@@ -314,8 +316,8 @@ class Journal:
             suffix = f"/{d.datum.year % 100:02d}"
         elif d.kod_transakce.strip():
             return d.kod_transakce.strip()
-        elif d.doklad_id:
-            return d.doklad_id
+        elif d.cislo_dokladu.strip() or d.doklad_id:
+            return d.cislo_dokladu.strip() or d.doklad_id
         else:
             prefix, suffix = "B", ""
         pattern = re.compile(rf"{prefix}([0-9]+){re.escape(suffix)}")

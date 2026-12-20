@@ -291,8 +291,10 @@ class BankBook:
                         continue
                     if d["castka"] != amount:
                         continue
+                    own_numbers = {d["id"], d["interni_cislo"]} - {""}
                     no_code = any(
-                        r["ucet"] == Account.BANK and r["cislo_dokladu"] == d["id"] for r in rows
+                        r["ucet"] == Account.BANK and r["cislo_dokladu"] in own_numbers
+                        for r in rows
                     )
                     near = abs((m["datum"] - d["datum_uhrady"]).days) <= CARD_DAYS
                     if no_code and near:
@@ -317,7 +319,8 @@ class BankBook:
 
     @staticmethod
     def _doc_label(d: Record) -> str:
-        return f"{d['id']} – {d['dodavatel_nazev']}" + (f" ({d['popis']})" if d["popis"] else "")
+        label = f"{d['interni_cislo'] or d['id']} – {d['dodavatel_nazev']}"
+        return label + (f" ({d['popis']})" if d["popis"] else "")
 
     def auto_match(self, m: Record) -> Record:
         """Match only when exactly one candidate has the same VS and amount."""
@@ -473,8 +476,10 @@ class BankBook:
                         pass  # the code was typed in when paying: the document stays as it was
                     elif m["poznamka"] == ATTACHED_NOTE:
                         # Only the code was attached: give the row its document number back.
+                        doc = self.docs.get(target) or {}
+                        number = doc.get("interni_cislo") or target
                         for entry_id in filter(None, m["denik_id"].split(",")):
-                            self.journal.set_number(entry_id, target)
+                            self.journal.set_number(entry_id, number)
                     else:
                         self.docs.unpay(target)
                 else:

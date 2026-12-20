@@ -24,6 +24,7 @@ from app.config import ConfigError, FirmaConfig, Settings
 from app.mail.imap import ImapMailbox
 from app.mail.scheduler import MailboxFactory, start_scheduler
 from app.mail.smtp import MailSender, SmtpSender
+from app.received import backfill_internal_numbers
 from app.storage import InvalidYearError, LockedYearError, Storage
 from app.web import (
     routes_auth,
@@ -106,6 +107,9 @@ def create_app(
     settings.config_dir.mkdir(parents=True, exist_ok=True)
     settings.branding_dir.mkdir(parents=True, exist_ok=True)
     app.state.storage.ensure_layout()
+    numbered = backfill_internal_numbers(app.state.storage)
+    if numbered:
+        log.info("Internal numbers given to %d confirmed received documents", numbered)
 
     try:
         FirmaConfig.load(settings.firma_path)

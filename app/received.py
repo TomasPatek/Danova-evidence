@@ -40,6 +40,7 @@ from app.money import ZERO, max_amount_message, over_max
 from app.storage import CsvTable, LockedYearError, Record, Storage
 from app.storage.atomic import atomic_write_bytes, file_lock
 from app.storage.csvformat import Column, ColumnKind, TableSchema
+from app.storage.table import ChangesFactory
 from app.tax.categories import EXPENSE_COLUMNS, Direction
 
 
@@ -135,6 +136,14 @@ DOKLADY_SCHEMA = TableSchema(
             "neni_duplicita",
             ColumnKind.BOOL,
             "Uživatel potvrdil, že doklad není duplicitou dříve nahraného dokladu.",
+        ),
+        Column(
+            "interni_cislo",
+            description=(
+                "Interní číslo `VRRRR-NNNN` ze souvislé řady roku, např. `V2027-0001`. "
+                "Přidělí se při potvrzení dokladu (rok podle složky dokladu) a už se nemění; "
+                "doklad, který čeká na kontrolu, ho ještě nemá."
+            ),
         ),
     ),
 )
@@ -247,6 +256,57 @@ def _account_ok(text: str) -> bool:
 def year_of(doc_id: str) -> int | None:
     m = re.match(r"^PD([0-9]{4})-[0-9]+$", doc_id)
     return int(m.group(1)) if m else None
+
+
+_INTERNAL_RE = re.compile(r"V([0-9]{4})-([0-9]{4,})")
+
+
+def next_internal_number(rows: list[Record], year: int) -> str:
+    """Next number of the year's gap-free series of confirmed documents."""
+    used = [
+        int(m.group(2))
+        for r in rows
+        if (m := _INTERNAL_RE.fullmatch(str(r.get("interni_cislo") or "")))
+        and int(m.group(1)) == year
+    ]
+    return f"V{year}-{max(used, default=0) + 1:04d}"
+
+
+def _numbered(values: Record, year: int) -> ChangesFactory:
+    """Changes that also give the document its internal number, if it has none yet."""
+
+    def changes(rows: list[Record], current: Record) -> Record:
+        if current.get("interni_cislo") or values.get("stav", current["stav"]) == DocState.REVIEW:
+            return values
+        return {**values, "interni_cislo": next_internal_number(rows, year)}
+
+    return changes
+
+
+def backfill_internal_numbers(storage: Storage) -> int:
+    """Number confirmed documents saved before internal numbers existed (in PD order).
+
+    Runs at start-up. Locked years stay as they are. Returns how many documents got a number.
+    """
+    done = 0
+    data = storage.data_dir
+    years = sorted(
+        int(p.name)
+        for p in (data.iterdir() if data.exists() else [])
+        if p.is_dir() and re.fullmatch(r"[0-9]{4}", p.name) and (p / DOKLADY_SCHEMA.name).exists()
+    )
+    for year in years:
+        if storage.is_locked(year):
+            continue
+        table = storage.table(DOKLADY_SCHEMA, year)
+        missing = sorted(
+            (r for r in table.all() if not r["interni_cislo"] and r["stav"] != DocState.REVIEW),
+            key=lambda r: _seq(r["id"]),
+        )
+        for rec in missing:
+            table.update(rec["id"], _numbered({}, year))
+            done += 1
+    return done
 
 
 class ReceivedDocs:
@@ -579,7 +639,13 @@ class ReceivedDocs:
         if doc_id is None:
             year = (today or date.today()).year
             record = self.table(year).insert(
-                lambda rows: self._new_record(rows, year, zdroj=DocSource.MANUAL.value, **values)
+                lambda rows: self._new_record(
+                    rows,
+                    year,
+                    zdroj=DocSource.MANUAL.value,
+                    interni_cislo=next_internal_number(rows, year),
+                    **values,
+                )
             )
         else:
             self.require(doc_id)
@@ -591,7 +657,7 @@ class ReceivedDocs:
             paired = journal.bank_movements_of(old_rows) if old_rows else []
             # Editing a paid document replaces its cash book row.
             journal.remove_for_document(doc_id)
-            record = self.table(doc_year).update(doc_id, values)
+            record = self.table(doc_year).update(doc_id, _numbered(values, doc_year))
         self.templates.learn(values["dodavatel_ico"], values)
         if parent is not None:
             return record  # the payment belongs to the first document
@@ -679,6 +745,7 @@ class ReceivedDocs:
                         doklad_id=doc_id,
                         zakazka_id=doc["zakazka_id"],
                         kod_transakce=kod_transakce,
+                        cislo_dokladu=doc["interni_cislo"],
                     )
                 )
             except JournalError as exc:
@@ -788,7 +855,9 @@ class ReceivedDocs:
                 values[key] = parent[key]
         if doc["stav"] == DocState.REVIEW:
             values["nejista_pole"] = ""
-        record = self.table(year_of(doc_id) or 0).update(doc_id, values)
+        record = self.table(year_of(doc_id) or 0).update(
+            doc_id, _numbered(values, year_of(doc_id) or 0)
+        )
         for child in self.children(doc_id):  # keep one level: re-point its own followers
             self.table(year_of(child["id"]) or 0).update(
                 child["id"], {"navazuje_na": parent["id"], **self._mirror(parent)}
@@ -893,11 +962,19 @@ class ReceivedDocs:
         )
         return str(new["id"])
 
+    def backfill_internal_numbers(self) -> int:
+        return backfill_internal_numbers(self.storage)
+
     def discard(self, doc_id: str) -> None:
         """Remove a document that is still waiting for review (wrong upload, duplicate)."""
         doc = self.require(doc_id)
         if doc["stav"] != DocState.REVIEW:
             raise ReceivedError("Smazat lze jen doklad, který čeká na kontrolu.")
+        if doc["interni_cislo"]:
+            raise ReceivedError(
+                f"Doklad už má interní číslo {doc['interni_cislo']} a řada musí zůstat bez "
+                "mezer, proto ho smazat nejde. Opravte ho a potvrďte."
+            )
         for child in self.children(doc_id):
             self.unlink(child["id"], standalone=False)
         path = self.file_path(doc)

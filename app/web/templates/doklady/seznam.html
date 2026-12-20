@@ -46,7 +46,7 @@
   <tbody>
   {% for d in rows %}
     <tr>
-      <td class="c-title"><a href="/doklady/{{ d.id }}">{{ d.id }}</a>{% if d.cislo_dodavatele %}<br><span class="muted">{{ d.cislo_dodavatele }}</span>{% endif %}</td>
+      <td class="c-title"><a href="/doklady/{{ d.id }}">{{ d.interni_cislo or d.id }}</a>{% if d.interni_cislo %} <span class="muted">{{ d.id }}</span>{% endif %}{% if d.cislo_dodavatele %}<br><span class="muted">{{ d.cislo_dodavatele }}</span>{% endif %}</td>
       <td class="c-wide">{{ d.dodavatel_nazev or "—" }}{% if d.popis %}<br><span class="muted">{{ d.popis }}</span>{% endif %}</td>
       <td class="hide-mobile c-meta" data-label="Vystaveno">{{ d.datum_vystaveni | cz_date }}</td>
       <td class="num c-amount">{% if d.castka %}{{ d.castka | czk }}{% else %}—{% endif %}</td>

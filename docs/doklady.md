@@ -41,6 +41,16 @@ deníku.
 
 Doklad bez souboru (třeba papírovou účtenku) zadáte tlačítkem *Zadat ručně*.
 
+**Interní číslo dokladu:** potvrzený doklad dostane interní číslo `V2027-0001`, `V2027-0002`…
+z vaší vlastní souvislé řady. Faktury i účtenky mají jednu společnou řadu a každý rok začíná
+od 1. Rok je ten, kdy doklad přišel do aplikace (nahrání nebo ruční zadání), i když je
+vystavený o pár dní dřív. Číslo se přidělí v pořadí potvrzení, takže smazaná nebo zahozená
+nahrávka v řadě mezeru nenechá. Přidělené číslo se už nemění a doklad s ním nejde smazat.
+Interní číslo je v seznamu i v detailu dokladu; vedle něj zůstává technické číslo nahrávky
+`PD2027-001`, podle kterého se doklad otevírá a jmenuje se jeho soubor. Doklady potvrzené
+ve starších verzích aplikace dostaly interní číslo při spuštění verze, která ho zavedla,
+v pořadí čísel `PD`; uzamčené roky zůstaly beze změny.
+
 **Platba z pokladny do minusu:** placení hotově (*Už je zaplaceno* nebo *Označit jako
 zaplacený* se způsobem *hotovost*) aplikace před uložením porovná se stavem pokladny. Kdyby
 pokladna k datu úhrady nebo později klesla pod nulu, nic neuloží a ukáže upozornění, např.
@@ -70,9 +80,10 @@ Po potvrzení si aplikace zapamatuje pro dodavatele kategorii, popis a způsob �
 ## Jak ověřit, že to funguje
 
 - Potvrzený doklad má stav *potvrzen* nebo *uhrazen* a v *Peněžním deníku* je u uhrazeného
-  výdaj s kódem transakce (bez něj s číslem `PD2027-001`), u hotovosti s číslem `VPD1/27`…
+  výdaj s kódem transakce (bez něj s interním číslem `V2027-0001`), u hotovosti s číslem `VPD1/27`…
 - V detailu zakázky je doklad v části *Náklady* a promítne se do *Rozdílu*.
-- Soubor dokladu leží v `data/RRRR/doklady/` a jmenuje se podle čísla dokladu.
+- Doklad má v seznamu interní číslo `V…` a čísla jdou v roce popořadě bez mezer.
+- Soubor dokladu leží v `data/RRRR/doklady/` a jmenuje se podle čísla nahrávky `PD…`.
 
 ## Časté problémy
 
@@ -97,5 +108,8 @@ Po potvrzení si aplikace zapamatuje pro dodavatele kategorii, popis a způsob �
 - **Chybně nahraný doklad:** dokud čeká na kontrolu, smažete ho tlačítkem *Smazat* pod
   formulářem (aplikace se zeptá, smazání nejde vrátit).
   Potvrzený doklad už smazat nejde, jen opravit.
+- **„Doklad už má interní číslo V… a řada musí zůstat bez mezer“:** doklad byl potvrzený
+  a pak vrácený do fronty (zrušené propojení k platbě). Číslo z řady se už nevrací, proto
+  doklad opravte a znovu potvrďte.
 - **„Doklad vypadá jako duplicita dokladu PD…“:** viz *Duplicitní doklad* výše. Zaškrtněte
   *Není duplicita*, nebo doklad smažte.

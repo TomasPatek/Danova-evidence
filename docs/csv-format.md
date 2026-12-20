@@ -165,6 +165,7 @@ Přijaté doklady (faktury a účtenky od dodavatelů). Soubory leží ve složc
 | `poznamka` | text | Volná poznámka. |
 | `otisk` | text | SHA-256 otisk souboru dokladu, podle kterého se pozná stejný soubor nahraný znovu. U starších dokladů může být prázdný; aplikace ho pak spočítá ze souboru, až ho potřebuje. |
 | `neni_duplicita` | `ano` / `ne` | Uživatel potvrdil, že doklad není duplicitou dříve nahraného dokladu. |
+| `interni_cislo` | text | Interní číslo `VRRRR-NNNN` ze souvislé řady roku, např. `V2027-0001`. Přidělí se při potvrzení dokladu (rok podle složky dokladu) a už se nemění; doklad, který čeká na kontrolu, ho ještě nemá. |
 
 ### `RRRR/denik.csv`
 

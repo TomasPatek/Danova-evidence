@@ -253,7 +253,9 @@ def test_card_payment_attaches_code_to_paid_document(
         datum_uhrady=date(2026, 10, 10),
     )
     journal = Journal(storage, firma)
-    assert journal.for_document(doc_id)[0]["cislo_dokladu"] == doc_id
+    number = ReceivedDocs(storage, firma).require(doc_id)["interni_cislo"]
+    assert number.startswith("V2026-")
+    assert journal.for_document(doc_id)[0]["cislo_dokladu"] == number
     rec, _ = book.import_movement(
         movement(
             smer=Direction.OUT,
@@ -271,7 +273,7 @@ def test_card_payment_attaches_code_to_paid_document(
     (row,) = journal.for_document(doc_id)
     assert row["cislo_dokladu"] == "900000000002"
     book.unmatch(rec["id"])
-    assert journal.for_document(doc_id)[0]["cislo_dokladu"] == doc_id
+    assert journal.for_document(doc_id)[0]["cislo_dokladu"] == number
     assert ReceivedDocs(storage, firma).get(doc_id)["stav"] == "uhrazen"  # type: ignore[index]
 
 

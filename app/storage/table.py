@@ -22,6 +22,8 @@ from app.storage.csvformat import (
 
 Record = dict[str, Any]
 RecordFactory = Callable[[list[Record]], Record]
+# Changes computed under the lock from all rows and the current record (e.g. a next number).
+ChangesFactory = Callable[[list[Record], Record], Record]
 # Called before every write with the operation and the changed columns (None = all).
 WriteGuard = Callable[[str, "set[str] | None"], None]
 
@@ -180,13 +182,15 @@ class CsvTable:
             self._audit(AuditAction.CREATE, key, {}, encoded)
         return dict(new)
 
-    def update(self, key: str, changes: Record) -> Record:
-        if self.schema.key in changes and changes[self.schema.key] != key:
-            raise SchemaError(f"{self.rel_name}: id záznamu nelze měnit")
+    def update(self, key: str, changes: Record | ChangesFactory) -> Record:
         with file_lock(self.path):
             records = self._fresh()
             i = self._index(records, key)
             old = records[i]
+            if callable(changes):
+                changes = changes(records, dict(old))
+            if self.schema.key in changes and changes[self.schema.key] != key:
+                raise SchemaError(f"{self.rel_name}: id záznamu nelze měnit")
             new = {**old, **self._clean(changes)}
             self._validate(new)
             old_enc, new_enc = self._encode(old), self._encode(new)

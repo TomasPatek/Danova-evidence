@@ -30,7 +30,14 @@ tiskopis Baloušek ET 328 (sloupce 1–23), takže součty můžete porovnat s p
    Na telefonu tlačítko nabídne fotoaparát. Přijímá se JPEG, PNG a PDF; fotka se uloží do
    `data/RRRR/pokladna/` a otevřete ji odkazem *📎 Doklad*. Přijaté doklady mají vlastní
    soubor, k nim se fotka nepřikládá.
-5. **Tabulka ET 328** ukazuje rok ve všech 23 sloupcích s měsíčními součty a řádkem
+5. **Pokladna by šla do minusu:** před uložením výdaje z pokladny (ruční zápis, vklad
+   z pokladny na účet v *Převodu* i v *Bance*, hotově zaplacený přijatý doklad) aplikace spočítá
+   zůstatek pokladny k datu výdaje i ke všem pozdějším zápisům. Kdyby klesl pod nulu, zápis
+   neuloží a ukáže upozornění, např. *Pokladna by k 5. 3. 2026 byla v minusu o 450,00 Kč.
+   Chybí příjem nebo vklad?* Vyplněné údaje zůstanou ve formuláři. Nejdřív zapište chybějící
+   tržbu nebo výběr z účtu, nebo klikněte na *Přesto uložit*. Je to jen upozornění, nic se
+   nezakazuje.
+6. **Tabulka ET 328** ukazuje rok ve všech 23 sloupcích s měsíčními součty a řádkem
    *převedeno*. Vytisknete ji z prohlížeče na šířku; všech 23 sloupců se vejde na A4.
 
 Číslo dokladu ve sloupci *b*:
@@ -64,7 +71,8 @@ Vazba na fakturu nebo přijatý doklad zůstává ve sloupci `doklad_id` i s kó
 
 - **„Evidence v aplikaci začíná…“:** zápis je starší než začátek evidence. Patří do původní
   evidence, nebo upravte začátek v nastavení.
-- **„Pokladna má záporný zůstatek“:** chybí příjem do pokladny (tržba, výběr z účtu) nebo je
+- **„Pokladna by k … byla v minusu“** (před uložením) nebo **„Pokladna má záporný zůstatek“**
+  (v deníku): chybí příjem do pokladny (tržba, výběr z účtu) nebo je
   některý výdaj zapsán na pokladnu místo na účet. Pořadí zadání v rámci jednoho dne nevadí:
   příjmy téhož dne se počítají před výdaji.
 - **„Přiložte PDF nebo fotku dokladu“:** soubor není JPEG, PNG ani PDF. Na iPhonu zvolte

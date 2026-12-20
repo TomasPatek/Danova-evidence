@@ -149,6 +149,8 @@ Přijaté doklady (faktury a účtenky od dodavatelů). Soubory leží ve složc
 | `samostatny` | `ano` / `ne` | Uživatel potvrdil, že doklad je samostatná platba; automaticky se nepropojí. |
 | `nejista_pole` | text | Pole, která aplikace přečetla nejistě (oddělená čárkou); po kontrole prázdné. |
 | `poznamka` | text | Volná poznámka. |
+| `otisk` | text | SHA-256 otisk souboru dokladu, podle kterého se pozná stejný soubor nahraný znovu. U starších dokladů může být prázdný; aplikace ho pak spočítá ze souboru, až ho potřebuje. |
+| `neni_duplicita` | `ano` / `ne` | Uživatel potvrdil, že doklad není duplicitou dříve nahraného dokladu. |
 
 ### `RRRR/denik.csv`
 

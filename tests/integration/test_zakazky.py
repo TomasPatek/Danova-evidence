@@ -228,7 +228,9 @@ def test_payments_of_invoices_and_documents(ready: TestClient, settings: object)
     assert "+1\xa0000,00\xa0Kč" in section and "+3\xa0100,00\xa0Kč" in section
     assert "−1\xa0500,00\xa0Kč" in section
     assert f'href="/faktury/{cislo}"' in section and "Stavebniny Vzor s.r.o." in section
-    assert re.search(rf'href="/denik\?rok={TODAY.year}#D{TODAY.year}-\d+"', section)
+    assert re.search(
+        rf'href="/denik\?rok={TODAY.year}&amp;mesic={TODAY.month}#D{TODAY.year}-\d+"', section
+    )
     assert "hotovost" in section and "banka" in section
     facts = section.split('class="facts"')[1]
     assert "Přijato</dt><dd>4\xa0100,00\xa0Kč" in facts

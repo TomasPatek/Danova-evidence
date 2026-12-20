@@ -123,6 +123,6 @@ def test_job_payments_list(page: Page, demo_url: str) -> None:
     expect(payments.locator("dl dd").nth(1)).to_have_text("1 500,00 Kč")
     link = payments.locator("tbody a").first
     href = link.get_attribute("href") or ""
-    assert re.fullmatch(r"/denik\?rok=\d{4}#D\d{4}-\d+", href), href
+    assert re.fullmatch(r"/denik\?rok=\d{4}&mesic=\d{1,2}#D\d{4}-\d+", href), href
     link.click()
     expect(page.locator(f"tr[id='{href.split('#')[1]}']")).to_contain_text("1 500,00")

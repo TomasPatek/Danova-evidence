@@ -78,7 +78,7 @@
         {% for p in payments.rows %}{% set e = p.entry %}
           <tr>
             <td class="nowrap"><strong class="{{ 'income' if e.smer == 'příjem' else 'expense' }}">{{ "+" if e.smer == "příjem" else "−" }}{{ e.castka | czk }}</strong><br>{{ e.datum_uhrady | cz_date }}</td>
-            <td><a href="/denik?rok={{ e.datum_uhrady.year }}#{{ e.id }}">{{ e.cislo_dokladu }}</a> <span class="muted">{{ e.ucet }}</span><br><a href="{{ p.href }}">{{ p.label }}</a>{% if p.detail %} <span class="muted">({{ p.detail }})</span>{% endif %}{% if p.counterparty %}<br><span class="muted">{{ p.counterparty }}</span>{% endif %}</td>
+            <td><a href="{{ journal_url(e) }}">{{ e.cislo_dokladu }}</a> <span class="muted">{{ e.ucet }}</span><br><a href="{{ p.href }}">{{ p.label }}</a>{% if p.detail %} <span class="muted">({{ p.detail }})</span>{% endif %}{% if p.counterparty %}<br><span class="muted">{{ p.counterparty }}</span>{% endif %}</td>
           </tr>
         {% endfor %}
         </tbody>
@@ -101,7 +101,7 @@
       {% if entries %}
       <h3>Výdaje zapsané přímo v deníku</h3>
       <ul class="plain">
-        {% for e in entries %}<li><a href="/denik?rok={{ e.datum_uhrady.year }}">{{ e.cislo_dokladu }}</a> · {{ e.datum_uhrady | cz_date }} · {{ e.popis }} · {{ e.castka | czk }}</li>{% endfor %}
+        {% for e in entries %}<li><a href="{{ journal_url(e) }}">{{ e.cislo_dokladu }}</a> · {{ e.datum_uhrady | cz_date }} · {{ e.popis }} · {{ e.castka | czk }}</li>{% endfor %}
       </ul>
       {% endif %}
     </section>

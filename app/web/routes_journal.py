@@ -22,8 +22,9 @@ from app.journal import (
     attachment_kind,
 )
 from app.money import parse_user_amount
+from app.storage import LockedYearError
 from app.tax.categories import EXPENSE_COLUMNS, INCOME_COLUMNS, category
-from app.web.forms import parse_date, parse_year, read_upload, safe_return_path
+from app.web.forms import error_status, parse_date, parse_year, read_upload, safe_return_path
 from app.web.security import verify_csrf
 from app.web.templating import render
 
@@ -188,6 +189,7 @@ async def entry_create(request: Request) -> Response:
             attachment_kind(photo)
         except JournalError as exc:
             errors.append(str(exc))
+    status = 400
     if not errors and when and amount is not None:
         account = Account(v["ucet"])
         method = (
@@ -215,11 +217,12 @@ async def entry_create(request: Request) -> Response:
             )
             if photo is not None:
                 journal.attach(entry["id"], photo)
-        except JournalError as exc:
+        except (JournalError, LockedYearError) as exc:
             errors.append(str(exc))
+            status = error_status(exc)
         else:
             return RedirectResponse(f"/denik?rok={when.year}&ulozeno=1", status_code=303)
-    return _form(request, status_code=400, v=v, errors=errors)
+    return _form(request, status_code=status, v=v, errors=errors)
 
 
 @router.get("/prevod")
@@ -256,16 +259,18 @@ async def transfer_create(request: Request) -> Response:
         errors.append("Datum nesmí být v budoucnosti.")
     to_cash = v["smer"] == "do-pokladny"
     text = v["popis"] or ("Výběr z účtu do pokladny" if to_cash else "Vklad z pokladny na účet")
+    status = 400
     if not errors and when and amount is not None:
         source, target = (Account.BANK, Account.CASH) if to_cash else (Account.CASH, Account.BANK)
         try:
             _journal(request).transfer(when, source, target, amount, text, v["kod_transakce"])
-        except JournalError as exc:
+        except (JournalError, LockedYearError) as exc:
             errors.append(str(exc))
+            status = error_status(exc)
         else:
             return RedirectResponse(f"/denik?rok={when.year}&ulozeno=1", status_code=303)
     return render(
-        request, "denik/prevod.html", status_code=400, v=v, errors=errors, today=date.today()
+        request, "denik/prevod.html", status_code=status, v=v, errors=errors, today=date.today()
     )
 
 
@@ -277,7 +282,17 @@ def entry_delete(request: Request, entry_id: str) -> Response:
     if row is None or row["doklad_id"]:
         # Rows created from invoices or documents are removed by cancelling the payment there.
         return RedirectResponse(f"/denik?rok={year}", status_code=303)
-    journal.delete(entry_id)
+    try:
+        journal.delete(entry_id)
+    except LockedYearError as exc:
+        return render(
+            request,
+            "denik/chyba-zapisu.html",
+            status_code=409,
+            errors=[str(exc)],
+            back=f"/denik?rok={year}",
+            heading="Zápis se nepodařilo smazat",
+        )
     return RedirectResponse(f"/denik?rok={year}&smazano=1", status_code=303)
 
 
@@ -319,7 +334,7 @@ async def attachment_upload(request: Request, entry_id: str) -> Response:
     if data is not None:
         try:
             _journal(request).attach(entry_id, data)
-        except JournalError as exc:
+        except (JournalError, LockedYearError) as exc:
             errors.append(str(exc))
     if errors:
         return render(
@@ -352,7 +367,7 @@ async def cash_number(request: Request, entry_id: str) -> Response:
     back = safe_return_path(str(form.get("zpet", "")), f"/denik?rok={entry_id[1:5]}")
     try:
         _journal(request).set_cash_number(entry_id, str(form.get("cislo", "")))
-    except JournalError as exc:
+    except (JournalError, LockedYearError) as exc:
         return render(
             request,
             "denik/chyba-zapisu.html",

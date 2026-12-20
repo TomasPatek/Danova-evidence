@@ -36,9 +36,9 @@ from app.received import (
     ReceivedError,
     year_of,
 )
-from app.storage import Record
+from app.storage import LockedYearError, Record
 from app.tax.categories import EXPENSE_COLUMNS, hints_for_expense
-from app.web.forms import parse_date, parse_year
+from app.web.forms import error_status, parse_date, parse_year
 from app.web.security import verify_csrf
 from app.web.templating import render
 
@@ -122,7 +122,7 @@ async def doc_upload(request: Request) -> Response:
             continue
         try:
             created.append(docs.upload(data, source)["id"])
-        except UploadError as exc:
+        except (UploadError, LockedYearError) as exc:
             errors.append(f"{name}: {exc}")
     log.info("Uploaded %d received documents", len(created))
     if errors:
@@ -150,6 +150,7 @@ def _list_with_errors(request: Request, errors: list[str], uploaded: int = 0) ->
         rok="",
         errors=errors,
         info=f"Nahráno dokladů: {uploaded}." if uploaded else None,
+        replace_url="/doklady?filtr=kontrola",
     )
 
 
@@ -288,16 +289,18 @@ def doc_new(request: Request) -> Response:
 @router.post("/novy")
 async def doc_create(request: Request) -> Response:
     conf, errors, echo = _confirmation(await request.form())
+    status = 400
     if not errors:
         try:
             rec = _docs(request).confirm(None, conf)
-        except ReceivedError as exc:
+        except (ReceivedError, LockedYearError) as exc:
             errors = str(exc).splitlines()
+            status = error_status(exc)
         else:
             _rematch_bank(request)
             return RedirectResponse(f"/doklady/{rec['id']}?ulozeno=1", status_code=303)
     doc = {"id": "", "stav": "", "soubor": "", "nejista_pole": "", **echo}
-    return _form_page(request, doc, status_code=400, errors=errors, manual=True)
+    return _form_page(request, doc, status_code=status, errors=errors, manual=True)
 
 
 @router.get("/ares")
@@ -444,6 +447,7 @@ async def doc_take_over(request: Request, doc_id: str) -> Response:
         amount = None
     if not v["popis"]:
         errors.append("Vyplňte, co fakturujete.")
+    status = 400
     if not errors and issued and due and amount is not None:
         draft = InvoiceDraft(
             kontakt_id=v["kontakt_id"],
@@ -462,24 +466,27 @@ async def doc_take_over(request: Request, doc_id: str) -> Response:
         docs = _docs(request)
         try:
             invoice = docs.take_over(doc_id, v["cislo"], customer, draft, vs=v["vs"], paid=paid)
-        except ReceivedError as exc:
+        except (ReceivedError, LockedYearError) as exc:
             errors = str(exc).splitlines()
+            status = error_status(exc)
         else:
             _rematch_bank(request)
             log.info("Own invoice taken over")
             return RedirectResponse(f"/faktury/{invoice['cislo']}?prevzato=1", status_code=303)
-    return _own_page(request, doc, status_code=400, v=v, errors=errors)
+    return _own_page(request, doc, status_code=status, v=v, errors=errors)
 
 
 @router.post("/{doc_id}")
 async def doc_confirm(request: Request, doc_id: str) -> Response:
     doc = _get(request, doc_id)
     conf, errors, echo = _confirmation(await request.form())
+    status = 400
     if not errors:
         try:
             _docs(request).confirm(doc_id, conf)
-        except ReceivedError as exc:
+        except (ReceivedError, LockedYearError) as exc:
             errors = str(exc).splitlines()
+            status = error_status(exc)
         else:
             _rematch_bank(request)
             nxt = _docs(request).queue()
@@ -488,7 +495,7 @@ async def doc_confirm(request: Request, doc_id: str) -> Response:
                     f"/doklady/{nxt[0]['id']}?potvrzeno={doc_id}", status_code=303
                 )
             return RedirectResponse(f"/doklady/{doc_id}?ulozeno=1", status_code=303)
-    return _form_page(request, {**doc, **echo}, status_code=400, errors=errors)
+    return _form_page(request, {**doc, **echo}, status_code=status, errors=errors)
 
 
 @router.post("/{doc_id}/uhradit")
@@ -501,15 +508,19 @@ async def doc_pay(request: Request, doc_id: str) -> Response:
         errors.append("Vyberte způsob úhrady.")
     if when and when > date.today():
         errors.append("Datum úhrady nesmí být v budoucnosti.")
+    status = 400
     if not errors and when:
         try:
             _docs(request).pay(
                 doc_id, when, PaymentMethod(method), str(form.get("kod_transakce", "")).strip()
             )
-        except ReceivedError as exc:
+        except (ReceivedError, LockedYearError) as exc:
             errors.append(str(exc))
+            status = error_status(exc)
     if errors:
-        return _form_page(request, _get(request, doc_id), status_code=400, errors=errors)
+        return _form_page(
+            request, _get(request, doc_id), status_code=status, errors=errors, pay_form=form
+        )
     _rematch_bank(request)
     return RedirectResponse(f"/doklady/{doc_id}", status_code=303)
 
@@ -518,8 +529,10 @@ async def doc_pay(request: Request, doc_id: str) -> Response:
 def doc_unpay(request: Request, doc_id: str) -> Response:
     try:
         _docs(request).unpay(doc_id)
-    except ReceivedError as exc:
-        return _form_page(request, _get(request, doc_id), status_code=400, errors=[str(exc)])
+    except (ReceivedError, LockedYearError) as exc:
+        return _form_page(
+            request, _get(request, doc_id), status_code=error_status(exc), errors=[str(exc)]
+        )
     return RedirectResponse(f"/doklady/{doc_id}", status_code=303)
 
 
@@ -528,8 +541,10 @@ async def doc_link(request: Request, doc_id: str) -> Response:
     form = await request.form()
     try:
         _docs(request).link(doc_id, str(form.get("k", "")).strip())
-    except ReceivedError as exc:
-        return _form_page(request, _get(request, doc_id), status_code=400, errors=[str(exc)])
+    except (ReceivedError, LockedYearError) as exc:
+        return _form_page(
+            request, _get(request, doc_id), status_code=error_status(exc), errors=[str(exc)]
+        )
     log.info("Received document linked to another one of the same payment")
     return RedirectResponse(f"/doklady/{doc_id}?ulozeno=1", status_code=303)
 
@@ -538,8 +553,10 @@ async def doc_link(request: Request, doc_id: str) -> Response:
 def doc_unlink(request: Request, doc_id: str) -> Response:
     try:
         _docs(request).unlink(doc_id)
-    except ReceivedError as exc:
-        return _form_page(request, _get(request, doc_id), status_code=400, errors=[str(exc)])
+    except (ReceivedError, LockedYearError) as exc:
+        return _form_page(
+            request, _get(request, doc_id), status_code=error_status(exc), errors=[str(exc)]
+        )
     return RedirectResponse(f"/doklady/{doc_id}", status_code=303)
 
 
@@ -547,8 +564,10 @@ def doc_unlink(request: Request, doc_id: str) -> Response:
 def doc_discard(request: Request, doc_id: str) -> Response:
     try:
         _docs(request).discard(doc_id)
-    except ReceivedError as exc:
-        return _form_page(request, _get(request, doc_id), status_code=400, errors=[str(exc)])
+    except (ReceivedError, LockedYearError) as exc:
+        return _form_page(
+            request, _get(request, doc_id), status_code=error_status(exc), errors=[str(exc)]
+        )
     return RedirectResponse("/doklady?filtr=kontrola", status_code=303)
 
 

@@ -53,7 +53,7 @@
       <button type="submit" class="danger">Odemknout</button>
     </form>
     {% endfor %}
-    <form method="post" action="/nastaveni/zamek" class="inline-form">
+    <form method="post" action="/nastaveni/zamek" class="inline-form" data-confirm="Uzamknout rok {rok}? Deník, banku, faktury a doklady roku {rok} pak nepůjde měnit, dokud rok znovu neodemknete (odemčení vyžaduje opsat číslo roku).">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
       <label>Uzamknout rok <input type="number" name="rok" value="{{ lock_default }}" min="2000" max="2100"></label>
       <button type="submit">Uzamknout</button>

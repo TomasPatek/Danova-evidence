@@ -74,7 +74,7 @@ symbolem a částkou jako faktura nebo doklad se spáruje sama; ostatní potvrď
     </details>
   {% else %}
     <p class="muted">{% if m.parovani %}Spárováno s {% if m.parovani.startswith("PD") %}<a href="/doklady/{{ m.parovani }}">{{ m.parovani }}</a>{% else %}<a href="/faktury/{{ m.parovani }}">fakturou {{ m.parovani }}</a>{% endif %}.{% elif m.stav == "ignorováno" %}Nezapsáno: {{ m.poznamka }}{% else %}Zapsáno do deníku.{% endif %}</p>
-    <form method="post" action="/banka/{{ m.id }}/zrusit" class="inline-form">
+    <form method="post" action="/banka/{{ m.id }}/zrusit" class="inline-form" data-confirm="{% if m.stav == 'ignorováno' %}Vrátit platbu {{ '+' if m.smer == 'příjem' else '−' }}{{ m.castka | czk }} ze dne {{ m.datum | cz_date }} mezi nespárované?{% else %}Zrušit spárování platby {{ '+' if m.smer == 'příjem' else '−' }}{{ m.castka | czk }} ze dne {{ m.datum | cz_date }}{% if m.parovani %} s {{ 'dokladem' if m.parovani.startswith('PD') else 'fakturou' }} {{ m.parovani }}{% endif %}? Zápis této platby v peněžním deníku se odstraní{% if m.parovani %} a {{ 'doklad' if m.parovani.startswith('PD') else 'faktura' }} bude znovu {{ 'nezaplacený' if m.parovani.startswith('PD') else 'neuhrazená' }} o tuto částku{% endif %}. Platba se vrátí mezi nespárované.{% endif %}">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
       <button type="submit" class="link danger-link">Zrušit spárování</button>
     </form>

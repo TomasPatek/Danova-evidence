@@ -12,6 +12,7 @@
   </div>
 </div>
 {% if request.query_params.get("ulozeno") %}<div class="alert alert-info" role="status">Zapsáno.</div>{% endif %}
+{% if request.query_params.get("smazano") %}<div class="alert alert-info" role="status">Zápis smazán.</div>{% endif %}
 {% for w in report.warnings %}<div class="alert alert-warning" role="status">{{ w }}</div>{% endfor %}
 {% if not report.checks_ok %}<div class="alert alert-error" role="alert">Kontrolní součty ET 328 nesedí. Zkontrolujte ruční úpravy souboru denik.csv.</div>{% endif %}
 <div class="grid stats">
@@ -45,23 +46,23 @@
 </form>
 {% if rows %}
 <div class="table-wrap">
-<table class="list">
-  <thead><tr><th>Datum</th><th>Doklad</th><th>Text</th><th class="hide-mobile">Sloupec</th><th class="num">Příjem</th><th class="num">Výdaj</th><th class="hide-mobile"></th></tr></thead>
+<table class="list cards">
+  <thead><tr><th>Datum</th><th>Doklad</th><th>Text</th><th class="hide-mobile">Sloupec</th><th class="num">Příjem</th><th class="num">Výdaj</th><th><span class="visually-hidden">Akce</span></th></tr></thead>
   <tbody>
   {% for r in rows %}{% set e = r.entry %}
     <tr id="{{ e.id }}">
-      <td class="nowrap">{{ e.datum_uhrady | cz_date }}</td>
-      <td class="nowrap">{% if e.doklad_id and e.doklad_id.startswith("PD") %}<a href="/doklady/{{ e.doklad_id }}">{{ e.cislo_dokladu }}</a>{% elif e.doklad_id %}<a href="/faktury/{{ e.doklad_id }}">{{ e.cislo_dokladu }}</a>{% else %}{{ e.cislo_dokladu }}{% endif %}</td>
-      <td>{{ e.popis }}<br><span class="muted">{{ e.ucet }}{% if e.zpusob_uhrady not in ("převod", "hotovost") %} · {{ e.zpusob_uhrady }}{% endif %}{% if e.zakazka_id %} · <a href="/zakazky/{{ e.zakazka_id }}">{{ e.zakazka_id }}</a>{% endif %}</span>
+      <td class="nowrap c-corner">{{ e.datum_uhrady | cz_date }}</td>
+      <td class="nowrap c-title">{% if e.doklad_id and e.doklad_id.startswith("PD") %}<a href="/doklady/{{ e.doklad_id }}">{{ e.cislo_dokladu }}</a>{% elif e.doklad_id %}<a href="/faktury/{{ e.doklad_id }}">{{ e.cislo_dokladu }}</a>{% else %}{{ e.cislo_dokladu }}{% endif %}</td>
+      <td class="c-wide">{{ e.popis }}<br><span class="muted">{{ e.ucet }}{% if e.zpusob_uhrady not in ("převod", "hotovost") %} · {{ e.zpusob_uhrady }}{% endif %}{% if e.zakazka_id %} · <a href="/zakazky/{{ e.zakazka_id }}">{{ e.zakazka_id }}</a>{% endif %}</span>
         {% if e.priloha or e.ucet == "hotovost" %}<div class="attachment">{% with back="/denik?rok=" ~ year ~ ("&mesic=" ~ month if month else ""), label="📎 Doklad" %}
           {% if e.priloha or not e.doklad_id.startswith("PD") %}{% include "denik/_priloha.html" %}{% endif %}
           {% if e.ucet == "hotovost" %}{% include "denik/_cislo.html" %}{% endif %}
         {% endwith %}</div>{% endif %}</td>
-      <td class="hide-mobile">{{ column_label(e.kategorie) }}</td>
-      <td class="num">{% if e.smer == "příjem" %}{{ e.castka | czk }}{% endif %}</td>
-      <td class="num">{% if e.smer == "výdaj" %}{{ e.castka | czk }}{% endif %}</td>
-      <td class="hide-mobile">{% if not e.doklad_id %}
-        <form method="post" action="/denik/{{ e.id }}/smazat" class="inline"><input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}"><button type="submit" class="link danger-link" aria-label="Smazat zápis {{ e.cislo_dokladu }}">Smazat</button></form>
+      <td class="hide-mobile c-meta">{{ column_label(e.kategorie) }}</td>
+      <td class="num c-amount" data-label="Příjem">{% if e.smer == "příjem" %}{{ e.castka | czk }}{% endif %}</td>
+      <td class="num c-amount" data-label="Výdaj">{% if e.smer == "výdaj" %}{{ e.castka | czk }}{% endif %}</td>
+      <td class="c-actions">{% if not e.doklad_id %}{% set transfer = e.kategorie in (6, 7) %}
+        <form method="post" action="/denik/{{ e.id }}/smazat" class="inline" data-confirm="Smazat zápis {{ e.cislo_dokladu }} ({{ e.datum_uhrady | cz_date }}, {{ e.smer }} {{ e.castka | czk }}, {{ e.popis }})?{{ ' Je to převod mezi pokladnou a účtem: smaže se i druhá strana převodu.' if transfer }} Smazání nejde vrátit."><input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}"><button type="submit" class="link danger-link" aria-label="Smazat zápis {{ e.cislo_dokladu }}">Smazat</button></form>
       {% endif %}</td>
     </tr>
   {% endfor %}

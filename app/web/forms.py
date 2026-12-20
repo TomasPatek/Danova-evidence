@@ -7,7 +7,7 @@ from datetime import date
 
 from starlette.datastructures import FormData, UploadFile
 
-from app.storage.store import MAX_YEAR, MIN_YEAR, valid_year
+from app.storage.store import MAX_YEAR, MIN_YEAR, LockedYearError, valid_year
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PSC_RE = re.compile(r"^\d{3} ?\d{2}$")
@@ -54,3 +54,12 @@ def safe_return_path(text: str, fallback: str) -> str:
     if text.startswith("/") and not text.startswith("//") and "\\" not in text:
         return text
     return fallback
+
+
+def error_status(exc: Exception) -> int:
+    """Status of a form shown again after ``exc``: 409 for a locked year, else 400.
+
+    Forms catch ``LockedYearError`` themselves so the user keeps what was typed in and
+    sees the message above the form, instead of a bare error page.
+    """
+    return 409 if isinstance(exc, LockedYearError) else 400

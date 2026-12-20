@@ -21,21 +21,21 @@
 </form>
 {% if rows %}
 <div class="table-wrap">
-<table class="list">
+<table class="list cards">
   <thead><tr><th>Číslo</th><th>Odběratel</th><th class="hide-mobile">Splatnost</th><th class="num">Částka</th><th>Stav</th></tr></thead>
   <tbody>
   {% for r in rows %}
     {% set overdue = r.stav in ("vystavena", "odeslana") and r.datum_splatnosti < today %}
     <tr>
-      <td><a href="/faktury/{{ r.cislo }}">{{ r.cislo }}</a></td>
-      <td>{{ contacts[r.kontakt_id].nazev if r.kontakt_id in contacts else "" }}</td>
-      <td class="hide-mobile{{ ' warn' if overdue }}">{{ r.datum_splatnosti | cz_date }}</td>
-      <td class="num">{{ r.castka | czk }}{% if r.stav in ("vystavena", "odeslana") and paid.get(r.cislo) %}<br><span class="muted">zbývá {{ (r.castka - paid[r.cislo]) | czk }}</span>{% endif %}</td>
-      <td><span class="badge badge-{{ "overdue" if overdue else r.stav }}">{{ "po splatnosti" if overdue else r.stav }}</span></td>
+      <td class="c-title"><a href="/faktury/{{ r.cislo }}">{{ r.cislo }}</a></td>
+      <td class="c-wide">{{ contacts[r.kontakt_id].nazev if r.kontakt_id in contacts else "" }}</td>
+      <td class="hide-mobile c-meta{{ ' warn' if overdue }}" data-label="Splatnost">{{ r.datum_splatnosti | cz_date }}</td>
+      <td class="num c-amount">{{ r.castka | czk }}{% if r.stav in ("vystavena", "odeslana") and paid.get(r.cislo) %}<br><span class="muted">zbývá {{ (r.castka - paid[r.cislo]) | czk }}</span>{% endif %}</td>
+      <td class="c-corner"><span class="badge badge-{{ "overdue" if overdue else r.stav }}">{{ "po splatnosti" if overdue else r.stav | invoice_state }}</span></td>
     </tr>
   {% endfor %}
   </tbody>
-  <tfoot><tr><td colspan="2">Celkem bez stornovaných</td><td class="hide-mobile"></td><td class="num"><strong>{{ total | czk }}</strong></td><td></td></tr></tfoot>
+  <tfoot><tr><td colspan="2" class="c-title">Celkem bez stornovaných</td><td class="hide-mobile"></td><td class="num c-amount"><strong>{{ total | czk }}</strong></td><td></td></tr></tfoot>
 </table>
 </div>
 {% else %}

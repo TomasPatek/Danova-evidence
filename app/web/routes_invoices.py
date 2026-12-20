@@ -40,8 +40,8 @@ from app.money import (
     parse_user_decimal,
     sum_money,
 )
-from app.storage import Record
-from app.web.forms import EMAIL_RE, parse_date, parse_year, read_upload
+from app.storage import LockedYearError, Record
+from app.web.forms import EMAIL_RE, error_status, parse_date, parse_year, read_upload
 from app.web.routes_contacts import contact_choices
 from app.web.security import verify_csrf
 from app.web.templating import render
@@ -259,11 +259,13 @@ async def invoice_issue(request: Request) -> Response:
         k: str(form.get(k, ""))
         for k in ("kontakt_id", "zakazka_id", "datum_vystaveni", "datum_splatnosti", "poznamka")
     }
+    status = 400
     if draft is not None:
         try:
             record = _service(request).issue(draft, render_pdf=_pdf_renderer(request))
-        except InvoiceError as exc:
+        except (InvoiceError, LockedYearError) as exc:
             errors = str(exc).splitlines()
+            status = error_status(exc)
         else:
             _submitted(request).add(form_id, record["cislo"])
             log.info("Invoice issued")
@@ -273,7 +275,7 @@ async def invoice_issue(request: Request) -> Response:
     totals = [line.celkem for line in lines if line.celkem is not None and not _is_blank(line)]
     return _form_page(
         request,
-        status_code=400,
+        status_code=status,
         v=values,
         lines=lines,
         errors=errors,
@@ -420,11 +422,13 @@ async def invoice_edit(request: Request, cislo: str) -> Response:
     if invoice["datum_odeslani"] and not form.get("potvrzeno"):
         return render(request, "faktury/upravit-odeslanou.html", status_code=400, inv=invoice)
     draft, lines, errors = _draft_from_form(form)
+    status = 400
     if draft is not None:
         try:
             _service(request).update(cislo, draft, render_pdf=_pdf_renderer(request))
-        except InvoiceError as exc:
+        except (InvoiceError, LockedYearError) as exc:
             errors = str(exc).splitlines()
+            status = error_status(exc)
         else:
             log.info("Invoice updated")
             return RedirectResponse(f"/faktury/{cislo}?upraveno=1", status_code=303)
@@ -435,7 +439,7 @@ async def invoice_edit(request: Request, cislo: str) -> Response:
     totals = [line.celkem for line in lines if line.celkem is not None and not _is_blank(line)]
     return _form_page(
         request,
-        status_code=400,
+        status_code=status,
         v=values,
         lines=lines,
         errors=errors,
@@ -466,6 +470,7 @@ async def invoice_paid(request: Request, cislo: str) -> Response:
             amount = parse_user_amount(str(form.get("castka", "")))
         except ValueError:
             errors.append("Částka úhrady není platné číslo.")
+    status = 400
     if when is not None and not errors:
         try:
             _service(request).mark_paid(
@@ -476,10 +481,11 @@ async def invoice_paid(request: Request, cislo: str) -> Response:
                 amount=amount,
                 attachment=photo,
             )
-        except InvoiceError as exc:
+        except (InvoiceError, LockedYearError) as exc:
             errors.append(str(exc))
+            status = error_status(exc)
     if errors:
-        return _detail(request, cislo, status_code=400, errors=errors)
+        return _detail(request, cislo, status_code=status, errors=errors, pay_form=form)
     return RedirectResponse(f"/faktury/{cislo}", status_code=303)
 
 
@@ -487,8 +493,8 @@ async def invoice_paid(request: Request, cislo: str) -> Response:
 def invoice_unpaid(request: Request, cislo: str) -> Response:
     try:
         _service(request).mark_unpaid(cislo)
-    except InvoiceError as exc:
-        return _detail(request, cislo, status_code=400, errors=[str(exc)])
+    except (InvoiceError, LockedYearError) as exc:
+        return _detail(request, cislo, status_code=error_status(exc), errors=[str(exc)])
     return RedirectResponse(f"/faktury/{cislo}", status_code=303)
 
 
@@ -498,20 +504,24 @@ async def invoice_assign_job(request: Request, cislo: str) -> Response:
     _view(request, cislo)
     try:
         _service(request).assign_job(cislo, str(form.get("zakazka_id", "")).strip())
-    except InvoiceError as exc:
-        return _detail(request, cislo, status_code=400, errors=[str(exc)])
+    except (InvoiceError, LockedYearError) as exc:
+        return _detail(
+            request, cislo, status_code=error_status(exc), errors=[str(exc)], job_form_open=True
+        )
     return RedirectResponse(f"/faktury/{cislo}?zakazka=1", status_code=303)
 
 
 @router.post("/{cislo}/storno")
 async def invoice_cancel(request: Request, cislo: str) -> Response:
     form = await request.form()
+    reason = str(form.get("duvod", ""))
     try:
-        _service(request).cancel(
-            cislo, str(form.get("duvod", "")), render_pdf=_pdf_renderer(request)
+        _service(request).cancel(cislo, reason, render_pdf=_pdf_renderer(request))
+    except (InvoiceError, LockedYearError) as exc:
+        # The reason stays filled in, so it need not be typed again.
+        return _detail(
+            request, cislo, status_code=error_status(exc), errors=[str(exc)], duvod=reason
         )
-    except InvoiceError as exc:
-        return _detail(request, cislo, status_code=400, errors=[str(exc)])
     log.info("Invoice cancelled")
     return RedirectResponse(f"/faktury/{cislo}", status_code=303)
 

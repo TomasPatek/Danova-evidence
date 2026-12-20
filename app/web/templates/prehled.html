@@ -3,7 +3,14 @@
 <div class="page-head">
   <h1>Přehled</h1>
   <div class="actions">
-    <a class="button" href="/doklady#foto">Vyfotit účtenku</a>
+    <form method="post" action="/doklady/nahrat" enctype="multipart/form-data" class="inline photo-quick" data-autosubmit>
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+      <input type="hidden" name="zdroj" value="foto">
+      <label class="button camera">Vyfotit účtenku
+        <input type="file" name="soubory" accept="image/*" capture="environment" required>
+      </label>
+      <noscript><button type="submit">Nahrát fotku</button></noscript>
+    </form>
     <a class="button" href="/zakazky/nova">Nová zakázka</a>
     <a class="button primary" href="/faktury/nova">Nová faktura</a>
   </div>

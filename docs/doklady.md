@@ -61,5 +61,6 @@ Po potvrzení si aplikace zapamatuje pro dodavatele kategorii, popis a způsob �
 - **Přečtená částka je bez DPH:** jako neplátce DPH zadávejte vždy částku včetně DPH.
 - **Upozornění na částku nad 80 000 Kč:** hmotný majetek nad 80 000 Kč se neuplatní najednou,
   ale odpisy (sloupec 20 a karta v *Majetku*, viz [roční přehled](rocni-prehled.md)).
-- **Chybně nahraný doklad:** dokud čeká na kontrolu, smažete ho tlačítkem *Smazat*.
+- **Chybně nahraný doklad:** dokud čeká na kontrolu, smažete ho tlačítkem *Smazat* pod
+  formulářem (aplikace se zeptá, smazání nejde vrátit).
   Potvrzený doklad už smazat nejde, jen opravit.

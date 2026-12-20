@@ -68,9 +68,8 @@ Každá změna se zapíše do `audit.csv` i s původní hodnotou.
 Funguje u každé nestornované faktury, i u uhrazené a převzaté z Air Bank. Zápisy úhrad
 v peněžním deníku se přesunou na novou zakázku spolu s fakturou.
 
-1. V detailu faktury v části *Údaje* vyberte v poli *Zakázka* zakázku stejného odběratele
-   (nebo *bez zakázky*).
-2. Klikněte na *Změnit zakázku*.
+1. V detailu faktury v části *Údaje* klikněte u řádku *Zakázka* na *Změnit*.
+2. Vyberte zakázku stejného odběratele (nebo *bez zakázky*) a klikněte na *Změnit zakázku*.
 
 Mění se jen přiřazení: číslo, částka, úhrada ani PDF faktury zůstávají, jak byly vystaveny.
 Stav zakázky se přepočítá podle jejích faktur, u zakázky, ze které faktura odešla, také.
@@ -99,7 +98,7 @@ v Air Bank a převezměte znovu (původní nejdřív stornujte).
 1. V detailu faktury klikněte na *PDF* a zkontrolujte ji.
 2. Klikněte na *Odeslat e-mailem*. Adresa, předmět a text se předvyplní; můžete je upravit.
 3. Pokud odběratel používá účetní program, zaškrtněte *Přiložit i ISDOC*.
-4. Klikněte na *Odeslat*. Faktura dostane stav *odeslana*.
+4. Klikněte na *Odeslat*. Faktura dostane stav *odeslaná*.
 
 ### 5. Označte úhradu
 
@@ -111,8 +110,10 @@ v Air Bank a převezměte znovu (původní nejdřív stornujte).
    částku, faktura zůstane neuhrazená a detail ukáže *Zaplaceno … z …, zbývá …* se všemi
    úhradami. Další platbu zapíšete stejně (*Zapsat úhradu*); s poslední se faktura uzavře.
    Seznam faktur u částečně uhrazené faktury ukazuje zbývající částku.
-4. Omylem zadanou úhradu vrátíte tlačítkem *Zrušit úhradu* (zruší všechny úhrady faktury;
-   jednu platbu z banky zrušíte v *Bance* tlačítkem *Zrušit spárování*).
+4. Omylem zadanou úhradu vrátíte tlačítkem *Zrušit úhradu* (zruší všechny úhrady faktury
+   včetně plateb spárovaných z banky; aplikace se předtím zeptá a uvede zaplacenou částku).
+   Jednu platbu z banky zrušíte v *Bance* tlačítkem *Zrušit spárování*.
+   Odkaz *V deníku* u úhrady otevře měsíc v peněžním deníku a zvýrazní zápis úhrady.
 5. Úhrada s datem před začátkem evidence se do deníku nezapisuje, faktura je jen uhrazená;
    detail to u ní uvede.
 
@@ -126,7 +127,8 @@ v Air Bank a převezměte znovu (původní nejdřív stornujte).
 
 ## Jak ověřit, že to funguje
 
-- V seznamu *Faktury* je nová faktura se správnou částkou.
+- V seznamu *Faktury* je nová faktura se správnou částkou a stavem *vystavená*. V CSV je
+  stav uložený bez diakritiky (`vystavena`, `odeslana`, `uhrazena`, `stornovana`).
 - PDF obsahuje vaše údaje, údaje odběratele, položky, text „Nejsem plátce DPH.“ a QR kód.
 - QR kód načtený v bankovní aplikaci ukáže správný účet, částku a variabilní symbol.
   Platbu neodesílejte, jde jen o kontrolu.

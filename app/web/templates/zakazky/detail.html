@@ -39,7 +39,7 @@
       <h2>Faktury</h2>
       {% if invoices %}
       <ul class="plain">
-        {% for i in invoices %}<li><a href="/faktury/{{ i.cislo }}">{{ i.cislo }}</a> · {{ i.castka | czk }} <span class="badge badge-{{ i.stav }}">{{ i.stav }}</span></li>{% endfor %}
+        {% for i in invoices %}<li><a href="/faktury/{{ i.cislo }}">{{ i.cislo }}</a> · {{ i.castka | czk }} <span class="badge badge-{{ i.stav }}">{{ i.stav | invoice_state }}</span></li>{% endfor %}
       </ul>
       {% else %}<p class="muted">Zatím bez faktury.</p>{% endif %}
     </section>

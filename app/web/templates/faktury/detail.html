@@ -3,7 +3,7 @@
 {% block content %}
 <p class="crumbs"><a href="/faktury?rok={{ view.year }}">Faktury</a></p>
 <div class="page-head">
-  <h1>Faktura {{ inv.cislo }} <span class="badge badge-{{ inv.stav }}">{{ inv.stav }}</span></h1>
+  <h1>Faktura {{ inv.cislo }} <span class="badge badge-{{ inv.stav }}">{{ inv.stav | invoice_state }}</span></h1>
   <div class="actions">
     <a class="button" href="/faktury/{{ inv.cislo }}/pdf" target="_blank" rel="noopener">PDF</a>
     <a class="button" href="/faktury/{{ inv.cislo }}/isdoc">ISDOC</a>
@@ -25,7 +25,23 @@
     <h2>Údaje</h2>
     <dl class="facts">
       <dt>Odběratel</dt><dd><a href="/kontakty/{{ view.customer.id }}">{{ view.customer.nazev }}</a></dd>
-      {% if view.job %}<dt>Zakázka</dt><dd><a href="/zakazky/{{ view.job.id }}">{{ view.job.id }} {{ view.job.nazev }}</a></dd>{% endif %}
+      {% if view.job or inv.stav != "stornovana" %}<dt>Zakázka</dt><dd>{% if view.job %}<a href="/zakazky/{{ view.job.id }}">{{ view.job.id }} {{ view.job.nazev }}</a>{% else %}<span class="muted">bez zakázky</span>{% endif %}
+        {% if inv.stav != "stornovana" %}
+        <details class="inline-details"{{ " open" if job_form_open }}>
+          <summary>Změnit</summary>
+          <form method="post" action="/faktury/{{ inv.cislo }}/zakazka">
+            <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+            <label>Zakázka
+              <select name="zakazka_id">
+                <option value="">— bez zakázky —</option>
+                {% for j in customer_jobs %}<option value="{{ j.id }}"{% if j.id == inv.zakazka_id %} selected{% endif %}>{{ j.id }} {{ j.nazev }} ({{ j.stav }})</option>{% endfor %}
+              </select>
+            </label>
+            <p class="muted">Jen přiřazení k zakázce; číslo, částka ani PDF faktury se nemění.{% if not customer_jobs %} Odběratel zatím nemá žádnou zakázku, <a href="/zakazky/nova?kontakt={{ inv.kontakt_id }}">založte ji</a>.{% endif %}</p>
+            <button type="submit">Změnit zakázku</button>
+          </form>
+        </details>
+        {% endif %}</dd>{% endif %}
       <dt>Vystaveno</dt><dd>{{ inv.datum_vystaveni | cz_date }}</dd>
       <dt>Splatnost</dt><dd>{{ inv.datum_splatnosti | cz_date }}{% if inv.stav in open_states and inv.datum_splatnosti < today %} <span class="warn">po splatnosti</span>{% endif %}</dd>
       <dt>Variabilní symbol</dt><dd>{{ inv.vs }}</dd>
@@ -34,19 +50,6 @@
       {% if inv.datum_uhrady %}<dt>Uhrazeno</dt><dd>{{ inv.datum_uhrady | cz_date }}</dd>{% endif %}
       {% if inv.poznamka %}<dt>Poznámka</dt><dd>{{ inv.poznamka }}</dd>{% endif %}
     </dl>
-    {% if inv.stav != "stornovana" %}
-    <form method="post" action="/faktury/{{ inv.cislo }}/zakazka">
-      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
-      <label>Zakázka
-        <select name="zakazka_id">
-          <option value="">— bez zakázky —</option>
-          {% for j in customer_jobs %}<option value="{{ j.id }}"{% if j.id == inv.zakazka_id %} selected{% endif %}>{{ j.id }} {{ j.nazev }} ({{ j.stav }})</option>{% endfor %}
-        </select>
-      </label>
-      <p class="muted">Jen přiřazení k zakázce; číslo, částka ani PDF faktury se nemění.{% if not customer_jobs %} Odběratel zatím nemá žádnou zakázku, <a href="/zakazky/nova?kontakt={{ inv.kontakt_id }}">založte ji</a>.{% endif %}</p>
-      <button type="submit">Změnit zakázku</button>
-    </form>
-    {% endif %}
   </section>
   {% if view.spayd %}
   <section class="card qr-card">
@@ -77,7 +80,7 @@
     <p>Zaplaceno <strong>{{ paid | czk }}</strong> z {{ inv.castka | czk }}{% if inv.stav in open_states and remaining > 0 %}, zbývá <strong>{{ remaining | czk }}</strong>{% endif %}.</p>
     {% for e in journal_rows %}
     <div class="journal-row">
-      <p>{{ e.datum_uhrady | cz_date }} · {{ e.castka | czk }} ({{ e.zpusob_uhrady }}) · V deníku: <a href="/denik?rok={{ e.datum_uhrady.year }}#{{ e.id }}">{{ e.cislo_dokladu }}</a></p>
+      <p>{{ e.datum_uhrady | cz_date }} · {{ e.castka | czk }} ({{ e.zpusob_uhrady }}) · V deníku: <a href="{{ journal_url(e) }}">{{ e.cislo_dokladu }}</a></p>
       {% with back="/faktury/" ~ inv.cislo %}{% include "denik/_priloha.html" %}{% if e.ucet == "hotovost" %}{% include "denik/_cislo.html" %}{% endif %}{% endwith %}
     </div>
     {% endfor %}
@@ -89,17 +92,17 @@
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
       <div class="row">
         <label>Datum úhrady
-          <input type="date" name="datum_uhrady" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}" required>
+          <input type="date" name="datum_uhrady" value="{{ pay_form.get('datum_uhrady') if pay_form else today.isoformat() }}" max="{{ today.isoformat() }}" required>
         </label>
         <label>Částka (Kč)
-          <input type="text" name="castka" inputmode="decimal" value="{{ remaining | amount_input }}" autocomplete="off">
+          <input type="text" name="castka" inputmode="decimal" value="{{ pay_form.get('castka') if pay_form else remaining | amount_input }}" autocomplete="off">
         </label>
         <label>Způsob úhrady
-          <select name="zpusob_uhrady">{% for m in methods %}<option value="{{ m.value }}">{{ m.value }}</option>{% endfor %}</select>
+          <select name="zpusob_uhrady">{% for m in methods %}<option value="{{ m.value }}"{{ " selected" if pay_form and pay_form.get('zpusob_uhrady') == m.value }}>{{ m.value }}</option>{% endfor %}</select>
         </label>
       </div>
       <label>Kód transakce <span class="muted">(z notifikace banky, nepovinné; u platby na účet je číslem dokladu v deníku)</span>
-        <input type="text" name="kod_transakce" maxlength="40" autocomplete="off">
+        <input type="text" name="kod_transakce" maxlength="40" autocomplete="off" value="{{ pay_form.get('kod_transakce', '') if pay_form else '' }}">
       </label>
       <label>Fotka dokladu <span class="muted">(nepovinné; např. příjmový pokladní doklad u platby v hotovosti)</span>
         <input type="file" name="priloha" accept="image/jpeg,image/png,application/pdf">
@@ -109,7 +112,7 @@
     </form>
     {% endif %}
     {% if inv.stav == "uhrazena" or journal_rows %}
-    <form method="post" action="/faktury/{{ inv.cislo }}/neuhrazena">
+    <form method="post" action="/faktury/{{ inv.cislo }}/neuhrazena" class="danger-zone" data-confirm="Zrušit {{ 'všechny úhrady' if journal_rows | length > 1 else 'úhradu' }} faktury {{ inv.cislo }}{% if journal_rows %} v celkové výši {{ paid | czk }}{% endif %}? Z peněžního deníku se odstraní všechny úhrady této faktury, i platby spárované z banky (ty se vrátí mezi nespárované). Faktura bude znovu neuhrazená.">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
       <p class="muted">Úhradu jste zadali omylem? Zrušením se odstraní všechny úhrady faktury z deníku; spárované platby z banky se vrátí mezi nespárované. Jednu platbu z banky zrušíte v Bance tlačítkem <em>Zrušit spárování</em>.</p>
       <button type="submit">{{ "Zrušit úhrady" if journal_rows | length > 1 else "Zrušit úhradu" }}</button>
@@ -125,7 +128,7 @@
     <form method="post" action="/faktury/{{ inv.cislo }}/storno">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
       <label>Důvod storna
-        <input type="text" name="duvod" required>
+        <input type="text" name="duvod" value="{{ duvod or '' }}" required>
       </label>
       <p class="muted">Faktura zůstane v evidenci i s číslem, jen bude označená jako stornovaná.</p>
       <button type="submit" class="danger">Stornovat fakturu</button>

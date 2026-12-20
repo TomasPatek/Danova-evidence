@@ -1,9 +1,10 @@
 {% extends "base.html" %}
-{% block title %}{{ c.nazev }} · Daňová evidence{% endblock %}
+{% set title = heading or c.nazev %}
+{% block title %}{{ title }} · Daňová evidence{% endblock %}
 {% block content %}
 <p class="crumbs"><a href="/kontakty">Kontakty</a></p>
 <div class="page-head">
-  <h1>{{ c.nazev }}</h1>
+  <h1>{{ title }}</h1>
   <div class="actions">
     <a class="button" href="/zakazky/nova?kontakt={{ c.id }}">Nová zakázka</a>
     <a class="button primary" href="/faktury/nova?kontakt={{ c.id }}">Vystavit fakturu</a>
@@ -41,12 +42,12 @@
       <h2>Faktury</h2>
       {% if invoices %}
       <ul class="plain">
-        {% for i in invoices %}<li><a href="/faktury/{{ i.cislo }}">{{ i.cislo }}</a> · {{ i.castka | czk }} <span class="badge badge-{{ i.stav }}">{{ i.stav }}</span></li>{% endfor %}
+        {% for i in invoices %}<li><a href="/faktury/{{ i.cislo }}">{{ i.cislo }}</a> · {{ i.castka | czk }} <span class="badge badge-{{ i.stav }}">{{ i.stav | invoice_state }}</span></li>{% endfor %}
       </ul>
       {% else %}<p class="muted">Žádné faktury.</p>{% endif %}
     </section>
     {% if not jobs and not invoices %}
-    <form method="post" action="/kontakty/{{ c.id }}/smazat" class="inline-form">
+    <form method="post" action="/kontakty/{{ c.id }}/smazat" class="inline-form" data-confirm="Smazat kontakt {{ title }}{% if c.ico %} (IČO {{ c.ico }}){% endif %}? Smazání nejde vrátit.">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
       <button type="submit" class="danger">Smazat kontakt</button>
     </form>

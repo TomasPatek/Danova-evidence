@@ -13,6 +13,6 @@
     <label>Doplňková barva <input type="color" name="accent" value="{{ accent }}"></label>
   </div>
   <p class="muted">Uložení barev přepíše soubor <code>theme.css</code> v konfiguraci.</p>
-  <button type="submit" class="primary">Uložit a pokračovat</button>
+  <button type="submit" class="primary">{{ "Uložit" if settings_mode else "Uložit a pokračovat" }}</button>
 </form>
 {% endblock %}

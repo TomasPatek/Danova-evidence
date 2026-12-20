@@ -20,7 +20,9 @@ from app.jobs import ZAKAZKY_SCHEMA
 from app.mail.fetch import MailProcessor
 from app.mail.imap import imap_configured
 from app.mail.scheduler import fetch_now
+from app.storage import LockedYearError
 from app.tax.categories import EXPENSE_COLUMNS, INCOME_COLUMNS
+from app.web.forms import error_status
 from app.web.security import verify_csrf
 from app.web.templating import render
 
@@ -96,8 +98,8 @@ async def _action(request: Request, movement_id: str, action: str) -> Response:
             book.ignore(movement_id, str(form.get("duvod", "")))
         elif action == "zrusit":
             book.unmatch(movement_id)
-    except BankError as exc:
-        return _page(request, status_code=400, errors=[f"{movement_id}: {exc}"])
+    except (BankError, LockedYearError) as exc:
+        return _page(request, status_code=error_status(exc), errors=[f"{movement_id}: {exc}"])
     return _done(movement_id)
 
 

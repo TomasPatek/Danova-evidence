@@ -21,12 +21,27 @@ from app.money import ZERO, sum_money
 from app.receipts import Receipts, ReceiptState
 from app.received import DocState, ReceivedDocs
 from app.storage import Record
+from app.updates import RELEASES_PAGE, UPDATE_GUIDE, UpdateChecker, state_path
 from app.web.branding import logo_path, theme_path
 from app.web.routes_jobs import job_warnings
 from app.web.security import verify_csrf
 from app.web.templating import render
 
 router = APIRouter(dependencies=[Depends(verify_csrf)])
+
+
+def _updates(request: Request) -> UpdateChecker:
+    settings = request.app.state.settings
+    return UpdateChecker(state_path(settings.data_dir), request.app.state.update_fetch)
+
+
+def _update_context(request: Request) -> dict[str, Any]:
+    checker = _updates(request)
+    return {
+        "update": checker.available() if request.app.state.settings.update_check else None,
+        "update_guide": UPDATE_GUIDE,
+        "releases_page": RELEASES_PAGE,
+    }
 
 
 @router.get("/favicon.ico")
@@ -46,7 +61,7 @@ def dashboard(request: Request) -> Response:
     firma = FirmaConfig.load(request.app.state.settings.firma_path)
     if not firma.aplikace.pruvodce_dokoncen:
         return RedirectResponse("/pruvodce", status_code=303)
-    return render(request, "prehled.html", **_overview(request, firma))
+    return render(request, "prehled.html", **_overview(request, firma), **_update_context(request))
 
 
 def _overview(request: Request, firma: FirmaConfig) -> dict[str, Any]:
@@ -122,7 +137,19 @@ def settings_page(request: Request) -> Response:
         locked_years=storage.locked_years(),
         lockable_years=lockable,
         lock_default=date.today().year - 1,
+        update_check=request.app.state.settings.update_check,
+        update_state=_updates(request).state(),
+        **_update_context(request),
     )
+
+
+@router.post("/nastaveni/aktualizace")
+def check_updates(request: Request) -> Response:
+    """Check for a new version right now (the button in Nastavení)."""
+    if not request.app.state.settings.update_check:
+        return RedirectResponse("/nastaveni#verze", status_code=303)
+    _updates(request).check()
+    return RedirectResponse("/nastaveni?zkontrolovano=1#verze", status_code=303)
 
 
 @router.get("/branding/theme.css")

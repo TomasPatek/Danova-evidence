@@ -79,6 +79,8 @@ class Settings:
     smtp_from: str = ""
     # Never printed: excluded from repr so it cannot end up in a log line.
     smtp_password: str = field(default="", repr=False)
+    # Daily check for a newer release on GitHub (on by default via .env, off in tests).
+    update_check: bool = False
 
     def __post_init__(self) -> None:
         try:
@@ -132,6 +134,7 @@ class Settings:
             smtp_security=_smtp_security(),
             smtp_from=os.environ.get("SMTP_FROM", ""),
             smtp_password=os.environ.get("SMTP_PASSWORD", ""),
+            update_check=_env_bool("KONTROLA_AKTUALIZACI", True),
         )
 
 

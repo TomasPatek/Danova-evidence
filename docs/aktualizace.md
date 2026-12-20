@@ -13,6 +13,14 @@ aktualizuje se jen program (Docker image).
 
 ## Postup
 
+O nové verzi vás aplikace informuje sama: jednou denně se zeptá GitHubu na poslední vydanou
+verzi. Když je novější než ta, která běží, ukáže na *Přehledu* i v *Nastavení → Verze
+aplikace* upozornění *Je k dispozici nová verze* s odkazy *Co je nového* a *Jak aktualizovat*
+(tento návod). Kontrolu spustíte i hned tlačítkem *Zkontrolovat teď* v *Nastavení*. Aplikace
+se sama neaktualizuje a na GitHub neposílá žádná data z evidence, jen dotaz na číslo verze.
+Kontrolu vypnete v `.env` řádkem `KONTROLA_AKTUALIZACI=false`
+(viz [konfigurace](konfigurace.md)).
+
 1. Přečtěte si [CHANGELOG](../CHANGELOG.md) nebo poznámky k vydání na
    [stránce Releases](https://github.com/TomasPatek/Danova-evidence/releases).
    Nová **hlavní** verze (např. z 1.x na 2.0) mění formát dat a poznámky popisují migraci.
@@ -58,12 +66,18 @@ Zatím žádná verze migraci nevyžaduje. Až bude potřeba, poznámky k vydán
 ## Jak ověřit, že to funguje
 
 V patičce aplikace je číslo nové verze a `docker compose ps` ukazuje stav `healthy`.
+Upozornění na novou verzi zmizí nejpozději po další kontrole; hned po kliknutí na
+*Zkontrolovat teď* v *Nastavení*.
 
 ## Časté problémy
 
 - **`git pull` hlásí konflikt:** ručně jste upravili soubor z repozitáře (např.
   `docker-compose.yml`). Vlastní nastavení patří do `.env`. Změny zahodíte příkazem
   `git checkout -- docker-compose.yml` a `git pull` zopakujete.
+- **V Nastavení je „GitHub teď neodpovídá nebo není dostupný internet“:** server se nedostal
+  na `api.github.com` (výpadek internetu, firewall). Aplikace to zkusí znovu za den;
+  poslední známá verze zůstane zobrazená. Nové verze najdete i ručně na
+  [stránce Releases](https://github.com/TomasPatek/Danova-evidence/releases).
 - **Po aktualizaci aplikace nenaběhne:** podívejte se do `docker compose logs app`.
   Pro návrat ke staré verzi spusťte `git checkout v<stará verze>` (např. `git checkout v0.1.0`)
   a `docker compose up -d --build`.

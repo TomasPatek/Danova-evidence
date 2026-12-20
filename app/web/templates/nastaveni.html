@@ -35,6 +35,32 @@
     {% else %}<p class="warn">Začátek evidence a počáteční stavy zatím nejsou nastavené.</p>{% endif %}
     <a class="button" href="/pruvodce/evidence">{{ "Upravit" if firma.evidence.zacatek else "Nastavit" }}</a>
   </section>
+  <section class="card" id="verze">
+    <h2>Verze aplikace</h2>
+    <dl class="facts">
+      <dt>Běží</dt><dd>{{ app_version }}</dd>
+      {% if update_check %}
+      <dt>Poslední kontrola</dt><dd>{% if update_state.checked %}{{ update_state.checked | cz_date }} {{ update_state.checked.strftime("%H:%M") }}{% else %}zatím neproběhla{% endif %}</dd>
+      {% if update_state.latest %}<dt>Nejnovější verze</dt><dd>{{ update_state.latest }}</dd>{% endif %}
+      {% endif %}
+    </dl>
+    {% if not update_check %}
+    <p class="muted">Kontrola nových verzí je vypnutá (<code>KONTROLA_AKTUALIZACI=false</code> v <code>.env</code>). Nové verze najdete na <a href="{{ releases_page }}" rel="noopener noreferrer">GitHubu</a>.</p>
+    {% elif update %}
+    <div class="alert alert-info" role="status">Je k dispozici nová verze <strong>{{ update.latest }}</strong>. <a href="{{ update.url }}" rel="noopener noreferrer">Co je nového</a> · <a href="{{ update_guide }}" rel="noopener noreferrer">Jak aktualizovat</a></div>
+    {% elif update_state.error %}
+    <p class="warn">{{ update_state.error }}</p>
+    {% elif update_state.latest %}
+    <p class="muted">{% if request.query_params.get("zkontrolovano") %}Zkontrolováno. {% endif %}Máte nejnovější verzi.</p>
+    {% endif %}
+    {% if update_check %}
+    <form method="post" action="/nastaveni/aktualizace">
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+      <button type="submit">Zkontrolovat teď</button>
+    </form>
+    <p class="muted">Aplikace se jednou denně zeptá GitHubu na poslední vydanou verzi. Neposílá žádná data z evidence a sama se neaktualizuje.</p>
+    {% endif %}
+  </section>
   <section class="card">
     <h2>Záloha a pošta</h2>
     <p><a href="/zaloha">Noční záloha</a> · <a href="/posta">Stahování pošty</a> · <a href="/majetek">Majetek</a></p>

@@ -26,6 +26,7 @@ from app.mail.scheduler import MailboxFactory, start_scheduler
 from app.mail.smtp import MailSender, SmtpSender
 from app.received import backfill_internal_numbers
 from app.storage import InvalidYearError, LockedYearError, Storage
+from app.updates import Fetcher, fetch_latest_release
 from app.web import (
     routes_auth,
     routes_backup,
@@ -67,6 +68,7 @@ def create_app(
     ares: AresClient | None = None,
     mailer: MailSender | None = None,
     mailbox_factory: MailboxFactory | None = None,
+    update_fetch: Fetcher | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     logging.basicConfig(
@@ -76,7 +78,10 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         scheduler = start_scheduler(
-            app.state.settings, app.state.storage, app.state.mailbox_factory
+            app.state.settings,
+            app.state.storage,
+            app.state.mailbox_factory,
+            app.state.update_fetch,
         )
         try:
             yield
@@ -103,6 +108,7 @@ def create_app(
     app.state.ares = ares or HttpAresClient()
     app.state.mailer = mailer or SmtpSender(settings)
     app.state.mailbox_factory = mailbox_factory or (lambda: ImapMailbox(settings))
+    app.state.update_fetch = update_fetch or fetch_latest_release
     app.state.setup_token = settings.setup_token or secrets.token_hex(4).upper()
 
     settings.config_dir.mkdir(parents=True, exist_ok=True)

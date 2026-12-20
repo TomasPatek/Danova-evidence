@@ -15,6 +15,7 @@
     <a class="button primary" href="/faktury/nova">Nová faktura</a>
   </div>
 </div>
+{% if update %}<div class="alert alert-info update-available" role="status">Je k dispozici nová verze aplikace <strong>{{ update.latest }}</strong> (běží {{ app_version }}). <a href="{{ update.url }}" rel="noopener noreferrer">Co je nového</a> · <a href="{{ update_guide }}" rel="noopener noreferrer">Jak aktualizovat</a></div>{% endif %}
 {% with back = "/" %}{% include "banka/_nezname_maily.html" %}{% endwith %}
 <div class="grid">
   <section class="card">

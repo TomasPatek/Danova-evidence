@@ -8,6 +8,10 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
 
 ### Přidáno
 
+- Kontrola nových verzí: aplikace se jednou denně zeptá GitHubu na poslední vydanou verzi
+  a když je novější, ukáže upozornění na *Přehledu* a v *Nastavení → Verze aplikace*
+  s odkazem na seznam změn a návod k aktualizaci. Sama se neaktualizuje a neposílá žádná data
+  z evidence. Tlačítko *Zkontrolovat teď*; vypnutí `KONTROLA_AKTUALIZACI=false` v `.env`.
 - Účtenky EET z aplikace MOJE eet: PDF účtenky přeposlané e-mailem do schránky aplikace nebo
   nahrané v *Příjmech* (i omylem ve *Výdajích*) aplikace pozná podle pokladny MOJE EET, čísla
   účtenky a vašeho IČO a zařadí je do *Příjmy → Účtenky EET → Ke kontrole*. Stejnou účtenku

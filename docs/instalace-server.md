@@ -63,6 +63,7 @@ a nemá být.
    ```
 
 8. Otevřete v prohlížeči `http://<IP-adresa-serveru>:8000`, zadejte kód a projděte průvodce.
+   K hotovým krokům se vrátíte tlačítkem *Zpět* nebo kliknutím na krok nahoře.
 
 ### Varianta: hotový image místo sestavení
 

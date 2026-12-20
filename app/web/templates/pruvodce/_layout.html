@@ -1,14 +1,26 @@
 {% extends "base.html" %}
-{% block title %}Průvodce nastavením · Daňová evidence{% endblock %}
+{% block title %}{{ "Nastavení" if settings_mode else "Průvodce nastavením" }} · Daňová evidence{% endblock %}
 {% block content %}
+{% if settings_mode %}
+<p class="crumbs"><a href="/nastaveni">Nastavení</a></p>
+<h1>Upravit nastavení</h1>
+{% else %}
 <h1>Průvodce nastavením</h1>
 <ol class="steps">
   {% for key, label in steps %}
-  <li class="{{ 'current' if key == step }}">{{ label }}</li>
+  <li class="{{ 'current' if key == step }}"{% if key == step %} aria-current="step"{% endif %}>
+    {%- if loop.index0 < step_index and key != "heslo" %}<a href="/pruvodce/{{ key }}">{{ label }}</a>{% else %}{{ label }}{% endif -%}
+  </li>
   {% endfor %}
 </ol>
+{% endif %}
 <section class="card">
   {% include "_errors.html" %}
   {% block step %}{% endblock %}
 </section>
+{% if settings_mode %}
+<p class="wizard-nav"><a class="button" href="/nastaveni">Zpět do Nastavení</a></p>
+{% elif prev_step %}
+<p class="wizard-nav"><a class="button" href="/pruvodce/{{ prev_step }}">← Zpět</a></p>
+{% endif %}
 {% endblock %}

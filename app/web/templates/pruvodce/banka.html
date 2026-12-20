@@ -8,6 +8,6 @@
     <input type="text" name="ucet" value="{{ ucet }}" placeholder="123456789/0800" required>
   </label>
   {% if firma.banka.iban %}<p class="muted">Uložený IBAN: {{ firma.banka.iban }}</p>{% endif %}
-  <button type="submit" class="primary">Uložit a pokračovat</button>
+  <button type="submit" class="primary">{{ "Uložit" if settings_mode else "Uložit a pokračovat" }}</button>
 </form>
 {% endblock %}

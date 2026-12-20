@@ -19,6 +19,6 @@
   </div>
   <p class="muted">Pokud začínáte uprostřed roku, zadejte stavy k tomuto dni. Součty od začátku
   roku do tohoto dne pak k součtům z aplikace připočtěte z dosavadní evidence.</p>
-  <button type="submit" class="primary">Uložit a pokračovat</button>
+  <button type="submit" class="primary">{{ "Uložit" if settings_mode else "Uložit a pokračovat" }}</button>
 </form>
 {% endblock %}

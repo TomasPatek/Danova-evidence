@@ -19,7 +19,9 @@ def test_upload_review_and_job_profit(page: Page, demo_url: str) -> None:
     page.goto(demo_url + "/doklady")
     # A document the demo data does not have yet (faktura-radky.pdf is already there, paid,
     # so uploading it again only links it to that payment, see the test below).
-    page.set_input_files("input[name=soubory]", str(FIXTURES / "faktura-qr.pdf"))
+    page.locator("section.upload input[name=soubory]").set_input_files(
+        str(FIXTURES / "faktura-qr.pdf")
+    )
     page.get_by_role("button", name="Nahrát a přečíst").click()
 
     # Review form with preview and pre-filled fields.
@@ -53,7 +55,9 @@ def test_uploading_a_paid_document_again_links_it(page: Page, demo_url: str) -> 
     login(page, demo_url)
     page.goto(demo_url + "/doklady")
     # The demo data already has this invoice, paid: same supplier account and VS.
-    page.set_input_files("input[name=soubory]", str(FIXTURES / "faktura-radky.pdf"))
+    page.locator("section.upload input[name=soubory]").set_input_files(
+        str(FIXTURES / "faktura-radky.pdf")
+    )
     page.get_by_role("button", name="Nahrát a přečíst").click()
 
     expect(page).to_have_url(re.compile(r"/doklady/PD\d{4}-\d{3}$"))

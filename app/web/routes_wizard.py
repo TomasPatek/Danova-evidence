@@ -49,13 +49,34 @@ def _save(request: Request, cfg: FirmaConfig) -> None:
     cfg.save(request.app.state.settings.firma_path)
 
 
+def _settings_mode(request: Request) -> bool:
+    """After the first run the steps are single pages opened from Settings."""
+    return _load(request).aplikace.pruvodce_dokoncen
+
+
 def _page(request: Request, step: str, status_code: int = 200, **ctx: Any) -> Response:
+    names = [s for s, _ in STEPS]
+    index = names.index(step)
     return render(
-        request, f"pruvodce/{step}.html", status_code=status_code, steps=STEPS, step=step, **ctx
+        request,
+        f"pruvodce/{step}.html",
+        status_code=status_code,
+        steps=STEPS,
+        step=step,
+        step_index=index,
+        # The password step is closed once a password exists: no way back to it.
+        prev_step=names[index - 1] if index > 1 else "",
+        settings_mode=_settings_mode(request),
+        # A form shown again with errors: Back in the browser must not resend it.
+        replace_url=f"/pruvodce/{step}" if request.method == "POST" else "",
+        **ctx,
     )
 
 
-def _next(step: str) -> RedirectResponse:
+def _next(step: str, settings_mode: bool = False) -> RedirectResponse:
+    """Where to go after saving a step: the next step, or back to Settings."""
+    if settings_mode:
+        return RedirectResponse("/nastaveni?ulozeno=1", status_code=303)
     names = [s for s, _ in STEPS]
     i = names.index(step)
     target = f"/pruvodce/{names[i + 1]}" if i + 1 < len(names) else "/"
@@ -199,7 +220,7 @@ def company_save(
     cfg = _load(request)
     cfg.firma = f
     _save(request, cfg)
-    return _next("firma")
+    return _next("firma", _settings_mode(request))
 
 
 # -- bank account ----------------------------------------------------------
@@ -220,7 +241,7 @@ def bank_save(request: Request, ucet: Annotated[str, Form()] = "") -> Response:
     cfg.banka.ucet = str(account)
     cfg.banka.iban = account.iban
     _save(request, cfg)
-    return _next("banka")
+    return _next("banka", _settings_mode(request))
 
 
 # -- start of the cash book and opening balances ---------------------------
@@ -319,9 +340,7 @@ def evidence_save(
     cfg.evidence.pocatecni_hotovost = format_csv_amount(amounts["hotovosti"])
     cfg.evidence.pocatecni_banka = format_csv_amount(amounts["účtu"])
     _save(request, cfg)
-    if cfg.aplikace.pruvodce_dokoncen:
-        return RedirectResponse("/nastaveni?ulozeno=1", status_code=303)
-    return _next("evidence")
+    return _next("evidence", cfg.aplikace.pruvodce_dokoncen)
 
 
 # -- mail (read-only overview, secrets live in .env) -----------------------
@@ -334,7 +353,7 @@ def mail_info(request: Request) -> Response:
 
 @router.post("/posta")
 def mail_continue(request: Request) -> Response:
-    return _next("posta")
+    return _next("posta", _settings_mode(request))
 
 
 # -- branding --------------------------------------------------------------
@@ -365,7 +384,7 @@ async def look_save(
         return _page(
             request, "vzhled", status_code=400, primary=primary, accent=accent, errors=[str(exc)]
         )
-    return _next("vzhled")
+    return _next("vzhled", _settings_mode(request))
 
 
 # -- invoice numbering -----------------------------------------------------
@@ -423,7 +442,10 @@ def numbering_save(
             formats=INVOICE_NUMBER_FORMATS,
             errors=errors,
         )
+    settings_mode = cfg.aplikace.pruvodce_dokoncen
     cfg.aplikace.pruvodce_dokoncen = True
     _save(request, cfg)
+    if settings_mode:
+        return _next("rada", settings_mode)
     log.info("Setup wizard completed")
     return _next("rada")

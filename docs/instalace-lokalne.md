@@ -76,6 +76,7 @@ Hodí se pro vyzkoušení nebo když nemáte domácí server. Aplikace běží, 
    Hledejte řádek `První spuštění: kód pro nastavení hesla je ...`.
 
 7. Otevřete v prohlížeči <http://localhost:8000>, zadejte kód a projděte průvodce.
+   K hotovým krokům se vrátíte tlačítkem *Zpět* nebo kliknutím na krok nahoře.
 
 ## Jak ověřit, že to funguje
 

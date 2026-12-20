@@ -61,7 +61,7 @@ a platby se k ní budou párovat podle variabilního symbolu.</div>
       </fieldset>
       <button type="submit" class="primary">Převzít do vydaných faktur</button>
     </form>
-    <form method="post" action="/doklady/{{ d.id }}/smazat" class="inline-form">
+    <form method="post" action="/doklady/{{ d.id }}/smazat" class="inline-form danger-zone" data-confirm="Smazat doklad {{ d.id }} a fakturu nepřebírat? Smaže se i nahraný soubor. Smazání nejde vrátit.">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
       <button type="submit" class="danger">Smazat (nepřebírat)</button>
     </form>

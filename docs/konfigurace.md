@@ -110,6 +110,9 @@ smí načítat jen obrázky vložené přímo do souboru (`data:`), žádné odk
 Logo, barvy a QR kód do ní aplikace vloží sama. Změna šablony se projeví jen u nově vystavených
 faktur; PDF už vystavených faktur zůstávají beze změny.
 
+Údaje firmy, účet, začátek evidence, vzhled a číselnou řadu změníte i v aplikaci:
+*Nastavení* → *Upravit* u příslušné části → *Uložit*. Po uložení se vrátíte do *Nastavení*.
+
 ## Jak ověřit, že to funguje
 
 Otevřete stránku *Nastavení*. Zobrazené údaje odpovídají souboru `firma.toml`

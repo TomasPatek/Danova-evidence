@@ -45,6 +45,7 @@ Odpisy se zaokrouhlují na celé koruny nahoru. Pravidla odpisování ověřte s
 ### Uzamčení roku
 
 1. Po podání přiznání otevřete *Nastavení → Uzamčení roku*, zadejte rok a klikněte na *Uzamknout*.
+   Aplikace se zeptá, zda opravdu chcete rok uzamknout; potvrďte *OK*.
 2. V uzamčeném roce nejde nic zapsat ani změnit: deník, banka, vystavení a úpravy faktur
    a dokladů. Faktury a doklady z uzamčeného roku jde dál označit jako uhrazené (úhrada se
    zapíše do deníku nového roku).
@@ -56,7 +57,8 @@ Odpisy se zaokrouhlují na celé koruny nahoru. Pravidla odpisování ověřte s
 - Součet *Příjmy* a *Výdaje* v přehledu odpovídá součtům sloupců v *Tabulce ET 328*.
 - Odpis na kartě majetku odpovídá tabulce: např. skupina 2 rovnoměrně 11 % v prvním roce,
   22,25 % v dalších letech.
-- Zápis do uzamčeného roku skončí hláškou „Rok … je uzamčený“.
+- Zápis do uzamčeného roku skončí hláškou „Rok … je uzamčený“ nad formulářem. Vyplněné
+  údaje ve formuláři zůstanou (kromě vybrané fotky, tu prohlížeč nepamatuje).
 
 ## Časté problémy
 

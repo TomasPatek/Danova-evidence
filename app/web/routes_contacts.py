@@ -230,7 +230,12 @@ async def contact_save(request: Request, contact_id: str) -> Response:
     shown = {k: form[ORIG_PREFIX + k] for k in FIELDS if ORIG_PREFIX + k in form}
     if errors:
         return _detail(
-            request, {**old, **rec}, status_code=400, orig={**old, **shown}, errors=errors
+            request,
+            {**old, **rec},
+            status_code=400,
+            orig={**old, **shown},
+            errors=errors,
+            heading=old["nazev"],  # the stored name, even if the field was cleared
         )
     changes = {k: v for k, v in rec.items() if k not in shown or v != shown[k]}
     if changes:

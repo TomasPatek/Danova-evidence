@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -33,10 +34,48 @@ def _cz_date(value: date | None) -> str:
     return f"{value.day}. {value.month}. {value.year}" if value else ""
 
 
+# Invoice states are stored without diacritics (CSV compatibility); people read these.
+INVOICE_STATE_LABELS = {
+    "vystavena": "vystavená",
+    "odeslana": "odeslaná",
+    "uhrazena": "uhrazená",
+    "stornovana": "stornovaná",
+}
+
+# Pages reached from a section's page belong to that section in the main menu.
+NAV_ALIASES = {
+    "/prehledy": "/denik",
+    "/majetek": "/denik",
+    "/posta": "/banka",
+    "/zaloha": "/nastaveni",
+    "/pruvodce": "/nastaveni",
+}
+
+
+def _invoice_state(value: object) -> str:
+    text = str(value or "")
+    return INVOICE_STATE_LABELS.get(text, text)
+
+
+def nav_section(path: str) -> str:
+    """URL prefix of the main menu item a page belongs to ("/" for the dashboard)."""
+    first = "/" + path.strip("/").split("/", 1)[0]
+    return NAV_ALIASES.get(first, first)
+
+
+def journal_url(entry: Mapping[str, Any]) -> str:
+    """Link to one cash book row: its month page, scrolled to and highlighting the row."""
+    when = entry["datum_uhrady"]
+    return f"/denik?rok={when.year}&mesic={when.month}#{entry['id']}"
+
+
 templates.env.filters["czk"] = _czk
 templates.env.filters["cz_date"] = _cz_date
 templates.env.filters["iban"] = format_iban
 templates.env.filters["qty"] = lambda v: format_csv_decimal(v) if isinstance(v, Decimal) else v
+templates.env.filters["invoice_state"] = _invoice_state
+templates.env.globals["nav_section"] = nav_section
+templates.env.globals["journal_url"] = journal_url
 templates.env.filters["amount_input"] = lambda v: (
     f"{v:.2f}".replace(".", ",") if isinstance(v, Decimal) else ""
 )

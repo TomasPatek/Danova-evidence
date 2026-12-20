@@ -249,7 +249,9 @@ def test_payment_with_transaction_code(
     assert row["cislo_dokladu"] == "4455667788"
     docs.unpay(rec["id"])
     done = docs.confirm(
-        None, confirmation(datum_uhrady=date(2027, 1, 20), kod_transakce="111"), today=TODAY
+        None,
+        confirmation(cislo_dodavatele="F-2", datum_uhrady=date(2027, 1, 20), kod_transakce="111"),
+        today=TODAY,
     )
     assert Journal(storage, firma).for_document(done["id"])[0]["cislo_dokladu"] == "111"
 
@@ -261,10 +263,9 @@ def test_final_invoice_after_paid_proforma_is_linked_not_paid_twice(
     docs: ReceivedDocs, storage: Storage, firma: FirmaConfig
 ) -> None:
     """Zálohová faktura paid by card, then the tax invoice deducting it (same account + VS)."""
-    first = docs.upload((FIXTURES / "faktura-radky.pdf").read_bytes(), today=TODAY)
-    docs.confirm(
-        first["id"],
-        confirmation(zpusob_uhrady="karta", datum_uhrady=date(2027, 1, 6)),
+    first = docs.confirm(
+        None,
+        confirmation(cislo_dodavatele="ZF-1", zpusob_uhrady="karta", datum_uhrady=date(2027, 1, 6)),
         today=TODAY,
     )
     second = docs.upload((FIXTURES / "faktura-radky.pdf").read_bytes(), today=TODAY)
@@ -305,7 +306,7 @@ def test_manual_link_removes_double_expense_and_unlink_returns_to_queue(
 ) -> None:
     pay = dict(zpusob_uhrady="karta", datum_uhrady=date(2027, 1, 6))
     first = docs.confirm(None, confirmation(**pay), today=TODAY)
-    second = docs.confirm(None, confirmation(vs="", **pay), today=TODAY)
+    second = docs.confirm(None, confirmation(vs="", cislo_dodavatele="F-2", **pay), today=TODAY)
     assert len(Journal(storage, firma).entries(2027)) == 2
     assert [o["id"] for o in docs.link_options(second)] == [first["id"]]
     docs.link(second["id"], first["id"])
@@ -315,7 +316,7 @@ def test_manual_link_removes_double_expense_and_unlink_returns_to_queue(
     back = docs.unlink(second["id"])
     assert (back["navazuje_na"], back["stav"], back["datum_uhrady"]) == ("", "ke kontrole", None)
     # The decision is remembered: confirming it again writes its own expense.
-    again = docs.confirm(second["id"], confirmation(**pay), today=TODAY)
+    again = docs.confirm(second["id"], confirmation(cislo_dodavatele="F-2", **pay), today=TODAY)
     assert again["navazuje_na"] == "" and again["stav"] == "uhrazen"
     assert len(Journal(storage, firma).entries(2027)) == 2
     # Linking by hand still works and clears the decision.
@@ -334,14 +335,15 @@ def test_not_linked_without_same_account_vs_and_close_date(
     docs: ReceivedDocs, kw: dict[str, object]
 ) -> None:
     docs.confirm(None, confirmation(), today=date(2027, 7, 1))
-    other = docs.confirm(None, confirmation(**kw), today=date(2027, 7, 1))
+    other = docs.confirm(None, confirmation(cislo_dodavatele="F-2", **kw), today=date(2027, 7, 1))
     assert docs.payment_root(other) is None
 
 
 def test_discarding_first_document_releases_linked_ones(docs: ReceivedDocs) -> None:
     first = docs.upload((FIXTURES / "faktura-radky.pdf").read_bytes(), today=TODAY)
     second = docs.upload((FIXTURES / "faktura-radky.pdf").read_bytes(), today=TODAY)
-    assert second["navazuje_na"] == first["id"]
+    assert second["navazuje_na"] == ""  # the same file: a duplicate, the user decides
+    docs.link(second["id"], first["id"])
     docs.discard(first["id"])
     assert docs.require(second["id"])["navazuje_na"] == ""
     assert not docs.require(second["id"])["samostatny"]
@@ -383,7 +385,9 @@ def test_linking_document_of_locked_year_keeps_expense(
     firma.evidence.zacatek = "2026-10-01"
     first = docs.confirm(None, confirmation(vs="1"), today=date(2026, 12, 31))
     second = docs.confirm(
-        None, confirmation(vs="2", datum_vystaveni=date(2026, 12, 20)), today=date(2026, 12, 31)
+        None,
+        confirmation(vs="2", cislo_dodavatele="F-2", datum_vystaveni=date(2026, 12, 20)),
+        today=date(2026, 12, 31),
     )
     docs.pay(second["id"], date(2027, 1, 5), PaymentMethod.TRANSFER)
     storage.set_locked(2026, True)
@@ -430,3 +434,83 @@ def test_paying_twice_at_once_writes_one_expense(
         t.join()
     assert results.count("ok") == 1
     assert len(Journal(storage, firma).for_document(doc["id"])) == 1
+
+
+# -- duplicates (audit 2026-12, round 2) ------------------------------------------------
+
+
+def test_same_file_again_waits_in_queue_as_duplicate(docs: ReceivedDocs) -> None:
+    """Uploaded twice: no silent link to the first payment, the user decides in the queue."""
+    data = (FIXTURES / "faktura-radky.pdf").read_bytes()
+    first = docs.upload(data, today=TODAY)
+    docs.confirm(
+        first["id"],
+        confirmation(zpusob_uhrady="karta", datum_uhrady=date(2027, 1, 6)),
+        today=TODAY,
+    )
+    second = docs.upload(data, today=TODAY)
+    assert (second["stav"], second["navazuje_na"]) == ("ke kontrole", "")
+    assert len(second["otisk"]) == 64
+    assert [d["id"] for d in docs.queue()] == [second["id"]]
+    (dup,) = docs.duplicates(second)
+    assert dup.doc["id"] == first["id"]
+    assert dup.reason == "stejný soubor a stejný dodavatel a číslo dokladu"
+    assert docs.duplicates(docs.require(first["id"])) == []  # the original does not warn
+    # Confirming needs the explicit "Není duplicita".
+    with pytest.raises(ReceivedError, match=f"duplicita dokladu {first['id']}"):
+        docs.confirm(second["id"], confirmation(cislo_dodavatele="F-2"), today=TODAY)
+    assert docs.require(second["id"])["stav"] == "ke kontrole"
+    done = docs.confirm(
+        second["id"], confirmation(cislo_dodavatele="F-2", neni_duplicita=True), today=TODAY
+    )
+    assert done["neni_duplicita"] is True
+    # Same account and VS as the first: it is linked to that payment on confirming.
+    assert done["navazuje_na"] == first["id"]
+
+
+def test_same_supplier_and_number_is_a_duplicate(
+    docs: ReceivedDocs, storage: Storage, firma: FirmaConfig
+) -> None:
+    first = docs.confirm(None, confirmation(), today=TODAY)
+    with pytest.raises(ReceivedError, match="Není duplicita"):
+        docs.confirm(None, confirmation(cislo_dodavatele=" 2027 000123 "), today=TODAY)
+    # Another supplier with the same number is fine; so is the same supplier by name only.
+    docs.confirm(None, confirmation(dodavatel_ico="", dodavatel_nazev="Jiný"), today=TODAY)
+    with pytest.raises(ReceivedError, match=first["id"]):
+        docs.confirm(None, confirmation(dodavatel_ico="", vs="9"), today=TODAY)
+    kept = docs.confirm(None, confirmation(vs="9", neni_duplicita=True), today=TODAY)
+    assert kept["neni_duplicita"] is True
+    # A document without its own number is never a number duplicate.
+    docs.confirm(None, confirmation(cislo_dodavatele=""), today=TODAY)
+    docs.confirm(None, confirmation(cislo_dodavatele=""), today=TODAY)
+
+
+def test_old_record_without_hash_is_hashed_on_demand(docs: ReceivedDocs) -> None:
+    data = (FIXTURES / "faktura-radky.pdf").read_bytes()
+    first = docs.upload(data, today=TODAY)
+    # Uploaded before hashes were stored (and no number read).
+    docs.table(2027).update(first["id"], {"otisk": "", "cislo_dodavatele": ""})
+    second = docs.upload(data, today=TODAY)
+    assert [(d.doc["id"], d.reason) for d in docs.duplicates(second)] == [
+        (first["id"], "stejný soubor")
+    ]
+    other = docs.upload((FIXTURES / "faktura-qr.pdf").read_bytes(), today=TODAY)
+    assert docs.duplicates(other) == []
+
+
+def test_discarded_original_is_no_duplicate(docs: ReceivedDocs) -> None:
+    data = (FIXTURES / "faktura-radky.pdf").read_bytes()
+    first = docs.upload(data, today=TODAY)
+    second = docs.upload(data, today=TODAY)
+    assert docs.duplicates(second)
+    docs.discard(first["id"])
+    assert docs.duplicates(docs.require(second["id"])) == []
+    docs.confirm(second["id"], confirmation(), today=TODAY)
+
+
+def test_linked_documents_are_not_reported(docs: ReceivedDocs) -> None:
+    data = (FIXTURES / "faktura-radky.pdf").read_bytes()
+    first = docs.upload(data, today=TODAY)
+    second = docs.upload(data, today=TODAY)
+    docs.link(second["id"], first["id"])  # the user said: the same payment
+    assert docs.duplicates(docs.require(second["id"])) == []

@@ -79,13 +79,24 @@ v peněžním deníku.
 
 1. V detailu zakázky nebo kontaktu klikněte na *Vystavit fakturu* (nebo *Faktury* → *Nová faktura*).
 2. Zkontrolujte odběratele, zakázku a data. Splatnost se předvyplní podle nastavení.
+   *Odběratel* nabízí jen kontakty typu *odběratel* nebo *obojí*. *Zakázka* nabízí jen
+   neuhrazené zakázky vybraného odběratele; po změně odběratele se nabídka sama obnoví.
 3. Vyplňte položky: popis, množství, jednotku a cenu za jednotku. Další řádek přidáte tlačítkem
-   *Přidat řádek*, prázdné řádky se ignorují. Slevu zadejte jako řádek se zápornou cenou.
-4. Celková částka se počítá průběžně. Klikněte na *Vystavit fakturu*.
+   *Přidat řádek*, zbytečný odeberete tlačítkem *Odebrat řádek* (poslední řádek se jen vymaže).
+   Prázdné řádky se ignorují. Slevu zadejte jako řádek se zápornou cenou.
+4. Celková částka i součet každé položky se počítají průběžně. Položku s neplatným množstvím
+   nebo cenou (třeba `12OO` s písmeny O) aplikace označí a pod součtem napíše, že je neúplný.
+   Klikněte na *Vystavit fakturu*. Chyby ve formuláři se ukážou všechny najednou a čísla
+   položek odpovídají řádkům, jak je vidíte (*Položka 1*, *Položka 2*…).
 
 Číslo faktury přidělí aplikace (řada bez děr, např. `20260001`) a je zároveň variabilním
 symbolem. Datum vystavení nesmí být dřív než u poslední faktury téhož roku ani v budoucnosti,
 aby čísla šla popořadě. Smazat fakturu nejde, jen stornovat.
+
+**Podobná faktura:** v detailu kterékoli faktury (i stornované) klikněte na *Vystavit podobnou*.
+Otevře se nová faktura se stejným odběratelem, zakázkou (není-li už uhrazená), položkami
+a poznámkou. Datum vystavení je dnešní, splatnost se stejným počtem dní jako u původní faktury
+a číslo dostane nová faktura při vystavení. Vše před vystavením zkontrolujte.
 
 Formulář nové faktury se odešle jen jednou: když se vrátíte tlačítkem *Zpět* a odešlete ho
 znovu (nebo na tlačítko kliknete dvakrát), druhá faktura se nevystaví a otevře se ta první.
@@ -138,13 +149,20 @@ v Air Bank a převezměte znovu (původní nejdřív stornujte).
 3. Pokud odběratel používá účetní program, zaškrtněte *Přiložit i ISDOC*.
 4. Klikněte na *Odeslat*. Faktura dostane stav *odeslaná*.
 
+**Bez odesílání z aplikace:** poslali jste PDF z vlastní pošty nebo fakturu předali osobně?
+V detailu vystavené faktury (v části *Údaje*) zadejte datum odeslání a klikněte na
+*Označit jako odeslanou*. Faktura dostane stejný stav *odeslaná* jako po odeslání e-mailem
+a změna se zapíše do `audit.csv`. Jde to i v uzamčeném roce, stejně jako odeslání e-mailem.
+Když odesílání e-mailů není nastavené, odkáže na toto tlačítko i stránka *Odeslat e-mailem*.
+
 ### 5. Označte úhradu
 
 1. Až platba dorazí na účet, otevřete fakturu.
 2. V části *Úhrada* zadejte datum, kdy peníze přišly, způsob úhrady a u platby na účet
    *Kód transakce* z notifikace banky. Klikněte na *Označit jako uhrazenou*. Úhrada se zapíše
    do peněžního deníku.
-3. **Částečná úhrada:** v poli *Částka* je předvyplněno, kolik zbývá. Zapíšete-li menší
+3. **Částečná úhrada:** v poli *Částka* je předvyplněno, kolik zbývá (u popisku pole je
+   částka napsaná i slovy *celá faktura* nebo *zbývá*). Zapíšete-li menší
    částku, faktura zůstane neuhrazená a detail ukáže *Zaplaceno … z …, zbývá …* se všemi
    úhradami. Další platbu zapíšete stejně (*Zapsat úhradu*); s poslední se faktura uzavře.
    Seznam faktur u částečně uhrazené faktury ukazuje zbývající částku.
@@ -184,13 +202,19 @@ v Air Bank a převezměte znovu (původní nejdřív stornujte).
 - **„Datum vystavení nesmí být dřív než u poslední faktury roku“:** faktury se číslují popořadě.
   Použijte datum stejné nebo pozdější než u poslední faktury.
 - **Odeslat e-mailem ukazuje jen upozornění:** v `.env` chybí `SMTP_HOST` nebo `SMTP_USER`.
-  Postup je v [konfiguraci](konfigurace.md#příklad-pošta-u-wedos).
+  Postup je v [konfiguraci](konfigurace.md#příklad-pošta-u-wedos). Do té doby pošlete PDF
+  z vlastní pošty a fakturu označte tlačítkem *Označit jako odeslanou*.
+- **„Položky faktury přišly neúplné“:** formulář dorazil poškozený (řádky nemají všechna pole,
+  třeba po chybě rozšíření prohlížeče). Načtěte stránku znovu a položky zkontrolujte;
+  aplikace takovou fakturu nevystaví, aby se položky nepomíchaly.
 - **QR kód na faktuře chybí:** v nastavení chybí bankovní účet (IBAN), nebo je faktura stornovaná.
 - **Fakturu jsem vystavil omylem:** stornujte ji. Smazat ji nejde, řada čísel musí zůstat bez děr.
 - **U faktury chybí tlačítko Upravit:** faktura je uhrazená nebo stornovaná. U uhrazené nejdřív
   použijte *Zrušit úhradu*. Jen zakázku změníte i bez toho (krok 3b).
-- **Zakázka chybí v nabídce u faktury:** patří jinému zákazníkovi. Fakturu lze přiřadit jen
-  k zakázce jejího odběratele.
+- **Zakázka chybí v nabídce u faktury:** patří jinému zákazníkovi, nebo ještě není vybraný
+  odběratel, nebo je zakázka uhrazená. Fakturu lze přiřadit jen k zakázce jejího odběratele.
+- **Odběratel chybí v nabídce:** kontakt je typu *dodavatel*. V detailu kontaktu změňte typ
+  na *obojí*.
 - **„Stav … nejde nastavit ručně“:** stav *vyfakturováno* a *uhrazeno* se řídí fakturami
   zakázky. Vystavte fakturu, nebo označte úhradu. Ručně nastavíte jen stav práce.
 - **Zakázka ze starší verze ukazuje stav práce *dokončeno*, i když práce běží:** u zakázek,

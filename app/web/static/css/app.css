@@ -210,6 +210,10 @@ ul.plain { list-style: none; padding: 0; margin: 0 0 .75rem; display: flex; flex
 .lines { display: flex; flex-direction: column; gap: .75rem; margin-bottom: .75rem; }
 .line { display: grid; grid-template-columns: 4fr 1fr 1fr 1.5fr; gap: .5rem; padding-bottom: .75rem; border-bottom: 1px dashed var(--border); }
 .line label { font-size: .85rem; font-weight: 500; }
+.line-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; font-size: .9rem; }
+.line-foot .line-no { font-weight: 600; }
+.line-foot .line-sum { flex: 1; }
+.line-invalid input[aria-invalid="true"] { border-color: var(--error-text); outline: 1px solid var(--error-text); }
 .sum { font-size: 1.15rem; margin: 0; }
 .qr-card { text-align: center; }
 img.qr { width: 200px; max-width: 100%; height: auto; background: #fff; padding: 6px; border-radius: 6px; }

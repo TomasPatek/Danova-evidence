@@ -103,9 +103,12 @@ def test_unmatched_movement_actions(ready: TestClient) -> None:
         data={"csrf_token": token(ready), "kategorie": "21", "popis": "Pojistné", "zakazka_id": ""},
     )
     assert resp.status_code == 303
-    assert (
-        ready.post(f"/banka/{deposit}/prevod", data={"csrf_token": token(ready)}).status_code == 303
-    )
+    # The deposit is more than the cash desk has: a warning first, then saved anyway.
+    resp = ready.post(f"/banka/{deposit}/prevod", data={"csrf_token": token(ready)})
+    assert resp.status_code == 400 and "Pokladna by k" in resp.text
+    assert "Vklad hotovosti na účet" not in ready.get("/denik").text
+    data = {"csrf_token": token(ready), "pokladna_minus": "1"}
+    assert ready.post(f"/banka/{deposit}/prevod", data=data).status_code == 303
     resp = ready.post(f"/banka/{card}/ignorovat", data={"csrf_token": token(ready), "duvod": ""})
     assert resp.status_code == 400 and "důvod" in resp.text
     ready.post(f"/banka/{card}/ignorovat", data={"csrf_token": token(ready), "duvod": "duplicita"})

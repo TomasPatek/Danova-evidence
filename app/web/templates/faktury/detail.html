@@ -8,6 +8,7 @@
     <a class="button" href="/faktury/{{ inv.cislo }}/pdf" target="_blank" rel="noopener">PDF</a>
     <a class="button" href="/faktury/{{ inv.cislo }}/isdoc">ISDOC</a>
     {% if inv.stav in open_states and not inv.zdroj %}<a class="button" href="/faktury/{{ inv.cislo }}/upravit">Upravit</a>{% endif %}
+    <a class="button" href="/faktury/nova?podle={{ inv.cislo }}">Vystavit podobnou</a>
     {% if inv.stav != "stornovana" %}<a class="button primary" href="/faktury/{{ inv.cislo }}/odeslat">Odeslat e-mailem</a>{% endif %}
   </div>
 </div>
@@ -19,6 +20,7 @@
 {% if request.query_params.get("upraveno") %}<div class="alert alert-info" role="status">Faktura upravena a PDF vytvořeno znovu.{% if inv.datum_odeslani %} Odběrateli už byla odeslána původní verze, <a href="/faktury/{{ inv.cislo }}/odeslat">pošlete mu opravenou</a>.{% endif %}</div>{% endif %}
 {% if request.query_params.get("zakazka") %}<div class="alert alert-info" role="status">Zakázka u faktury změněna. PDF faktury zůstává, jak bylo vystaveno.</div>{% endif %}
 {% if request.query_params.get("odeslano") %}<div class="alert alert-info" role="status">Faktura odeslána.</div>{% endif %}
+{% if request.query_params.get("oznaceno") %}<div class="alert alert-info" role="status">Faktura označena jako odeslaná.</div>{% endif %}
 {% if inv.stav == "stornovana" %}<div class="alert alert-warning" role="status">Stornováno: {{ inv.duvod_storna }}</div>{% endif %}
 <div class="grid">
   <section class="card">
@@ -50,6 +52,10 @@
       {% if inv.datum_uhrady %}<dt>Uhrazeno</dt><dd>{{ inv.datum_uhrady | cz_date }}</dd>{% endif %}
       {% if inv.poznamka %}<dt>Poznámka</dt><dd>{{ inv.poznamka }}</dd>{% endif %}
     </dl>
+    {% if inv.stav == "vystavena" %}
+    <p class="muted">{% if mail_ready %}Poslali jste fakturu jinak než z aplikace (z vlastní pošty, osobně)? Označte ji jako odeslanou.{% else %}Odesílání e-mailů z aplikace není nastavené. Pošlete PDF z vlastní pošty nebo ho předejte osobně a pak fakturu označte jako odeslanou.{% endif %}</p>
+    {% include "faktury/_oznacit_odeslanou.html" %}
+    {% endif %}
   </section>
   {% if view.spayd %}
   <section class="card qr-card">
@@ -94,7 +100,7 @@
         <label>Datum úhrady
           <input type="date" name="datum_uhrady" value="{{ pay_form.get('datum_uhrady') if pay_form else today.isoformat() }}" max="{{ today.isoformat() }}" required>
         </label>
-        <label>Částka (Kč)
+        <label>Částka (Kč) <span class="muted">{{ "zbývá" if journal_rows else "celá faktura" }} {{ remaining | czk }}</span>
           <input type="text" name="castka" inputmode="decimal" value="{{ pay_form.get('castka') if pay_form else remaining | amount_input }}" autocomplete="off">
         </label>
         <label>Způsob úhrady

@@ -1,0 +1,7 @@
+<label class="grow" id="zakazka-volba">Zakázka <span class="muted">(nepovinné)</span>
+  <select name="zakazka_id">
+    <option value="">— bez zakázky —</option>
+    {% for j in jobs %}<option value="{{ j.id }}" {{ 'selected' if j.id == v.zakazka_id }}>{{ j.id }} {{ j.nazev }}</option>{% endfor %}
+  </select>
+  {% if not v.kontakt_id %}<span class="muted">Zakázky odběratele se nabídnou po jeho výběru.</span>{% elif not jobs %}<span class="muted">Odběratel nemá otevřenou zakázku.</span>{% endif %}
+</label>

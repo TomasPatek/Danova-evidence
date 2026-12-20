@@ -38,6 +38,26 @@ deníku.
 
 Doklad bez souboru (třeba papírovou účtenku) zadáte tlačítkem *Zadat ručně*.
 
+**Platba z pokladny do minusu:** placení hotově (*Už je zaplaceno* nebo *Označit jako
+zaplacený* se způsobem *hotovost*) aplikace před uložením porovná se stavem pokladny. Kdyby
+pokladna k datu úhrady nebo později klesla pod nulu, nic neuloží a ukáže upozornění, např.
+*Pokladna by k 5. 3. 2026 byla v minusu o 450,00 Kč. Chybí příjem nebo vklad?* Nejčastěji
+chybí zapsaná tržba nebo výběr z účtu do pokladny; zapište ho v *Peněžním deníku*. Je-li vše
+správně, klikněte na *Přesto uložit*.
+
+**Duplicitní doklad:** aplikace pozná doklad, který už v evidenci je, a to podle
+stejného souboru (i z e-mailu) nebo podle stejného dodavatele a čísla dokladu. Takový doklad
+vždy čeká ve frontě *Ke kontrole* s upozorněním *Možná duplicita* a odkazem na původní doklad;
+k platbě původního dokladu se sám nepřipojí.
+
+1. Otevřete původní doklad z odkazu a porovnejte je.
+2. Jde-li o stejný doklad (přišel dvakrát), smažte ho tlačítkem *Smazat*.
+3. Jde-li o jiný doklad (třeba další účtenka se stejným číslem), zaškrtněte *Není duplicita*
+   a klikněte na *Potvrdit*. Bez zaškrtnutí ho aplikace nepotvrdí.
+
+Starší doklady (nahrané dřív, než aplikace začala otisk souboru ukládat) se porovnávají také;
+otisk se jim spočítá ze souboru, jen když má nový soubor stejnou velikost.
+
 Vaše vlastní faktura vystavená jinde (v Air Bank) se ve frontě označí jako *vaše faktura*
 a místo potvrzení výdaje ji převezmete do vydaných faktur (viz [Fakturace](fakturace.md#3c-faktury-vystavené-v-air-bank)).
 
@@ -64,3 +84,5 @@ Po potvrzení si aplikace zapamatuje pro dodavatele kategorii, popis a způsob �
 - **Chybně nahraný doklad:** dokud čeká na kontrolu, smažete ho tlačítkem *Smazat* pod
   formulářem (aplikace se zeptá, smazání nejde vrátit).
   Potvrzený doklad už smazat nejde, jen opravit.
+- **„Doklad vypadá jako duplicita dokladu PD…“:** viz *Duplicitní doklad* výše. Zaškrtněte
+  *Není duplicita*, nebo doklad smažte.

@@ -32,6 +32,7 @@ from app.received import (
     DocSource,
     DocState,
     DocType,
+    Duplicate,
     ReceivedDocs,
     ReceivedError,
     year_of,
@@ -72,6 +73,59 @@ def _jobs(request: Request, current: str = "") -> list[Record]:
     return jobs
 
 
+def _cash_warning(
+    request: Request, doc_id: str | None, when: date | None, method: str, amount: Decimal | None
+) -> str | None:
+    """Warning when paying a document in cash would take the cash desk below zero.
+
+    Nothing is written for a document that follows the payment of another one, and an
+    edit that keeps the same cash payment changes nothing either.
+    """
+    if when is None or amount is None or method != PaymentMethod.CASH.value:
+        return None
+    docs = _docs(request)
+    journal = Journal(request.app.state.storage, docs.firma)
+    exclude: set[str] = set()
+    if doc_id is not None:
+        doc = docs.get(doc_id)
+        if doc is None or doc["navazuje_na"]:
+            return None
+        rows = journal.for_document(doc_id)
+        if any(
+            r["ucet"] == "hotovost" and r["datum_uhrady"] == when and r["castka"] == amount
+            for r in rows
+        ):
+            return None
+        exclude = {r["id"] for r in rows}
+    short = journal.cash_shortfall(when, amount, exclude=exclude)
+    return short.message() if short is not None else None
+
+
+def _review_cash_warning(
+    request: Request, doc_id: str | None, conf: Confirmation, form: FormData
+) -> str | None:
+    if form.get("pokladna_minus") or conf.datum_uhrady is None:
+        return None
+    if doc_id is not None:
+        docs = _docs(request)
+        doc = docs.require(doc_id)
+        planned = {
+            **doc,
+            "typ": conf.typ,
+            "vs": conf.vs.strip(),
+            "ucet": conf.ucet.strip(),
+            "datum_vystaveni": conf.datum_vystaveni,
+        }
+        if (
+            doc["stav"] == DocState.REVIEW
+            and not doc["navazuje_na"]
+            and not docs.children(doc_id)
+            and docs.payment_root(planned) is not None
+        ):
+            return None  # it will follow the payment of the first document
+    return _cash_warning(request, doc_id, conf.datum_uhrady, conf.zpusob_uhrady, conf.castka)
+
+
 # -- list and upload ------------------------------------------------------------
 
 
@@ -94,6 +148,7 @@ def doc_list(request: Request, filtr: str = "", rok: str = "") -> Response:
         request,
         "doklady/seznam.html",
         rows=shown,
+        duplicates=_queue_duplicates(docs, shown),
         queue_count=len(queue),
         unpaid_count=len(unpaid),
         filtr=filtr,
@@ -134,6 +189,15 @@ async def doc_upload(request: Request) -> Response:
     return RedirectResponse(target, status_code=303)
 
 
+def _queue_duplicates(docs: ReceivedDocs, rows: list[Record]) -> dict[str, list[Duplicate]]:
+    """Possible duplicates of the documents waiting for review (shown in the list)."""
+    out = {}
+    for d in rows:
+        if d["stav"] == DocState.REVIEW and (found := docs.duplicates(d)):
+            out[d["id"]] = found
+    return out
+
+
 def _list_with_errors(request: Request, errors: list[str], uploaded: int = 0) -> Response:
     docs = _docs(request)
     rows = docs.queue()
@@ -142,6 +206,7 @@ def _list_with_errors(request: Request, errors: list[str], uploaded: int = 0) ->
         "doklady/seznam.html",
         status_code=400,
         rows=rows,
+        duplicates=_queue_duplicates(docs, rows),
         queue_count=len(rows),
         unpaid_count=len([d for d in docs.all() if d["stav"] == DocState.CONFIRMED]),
         filtr="kontrola",
@@ -191,6 +256,7 @@ def _form_page(request: Request, doc: Record, status_code: int = 200, **ctx: Any
         jobs=_jobs(request, str(doc.get("zakazka_id") or "")),
         children=docs.children(str(doc["id"])) if doc.get("id") else [],
         link_options=docs.link_options(doc) if doc.get("id") and "navazuje_na" in doc else [],
+        duplicates=_duplicates_of(docs, doc),
         journal_ready=Journal(request.app.state.storage, docs.firma).ready,
         journal_rows=(
             Journal(request.app.state.storage, docs.firma).for_document(str(doc["id"]))
@@ -200,6 +266,13 @@ def _form_page(request: Request, doc: Record, status_code: int = 200, **ctx: Any
         today=date.today(),
         **ctx,
     )
+
+
+def _duplicates_of(docs: ReceivedDocs, doc: Record) -> list[Duplicate]:
+    """Earlier documents the shown one may duplicate (also for values typed in the form)."""
+    if not doc.get("id") and not doc.get("cislo_dodavatele"):
+        return []
+    return docs.duplicates(doc)
 
 
 def _confirmation(form: FormData) -> tuple[Confirmation, list[str], dict[str, Any]]:
@@ -257,6 +330,7 @@ def _confirmation(form: FormData) -> tuple[Confirmation, list[str], dict[str, An
         datum_uhrady=paid,
         poznamka=raw["poznamka"],
         kod_transakce=raw["kod_transakce"],
+        neni_duplicita=bool(form.get("neni_duplicita")),
     )
     # Values to redisplay the form after an error.
     echo: dict[str, Any] = {
@@ -266,6 +340,7 @@ def _confirmation(form: FormData) -> tuple[Confirmation, list[str], dict[str, An
         "datum_vystaveni": issued,
         "datum_splatnosti": due,
         "datum_uhrady": paid,
+        "neni_duplicita": conf.neni_duplicita,
     }
     return conf, errors, echo
 
@@ -288,9 +363,11 @@ def doc_new(request: Request) -> Response:
 
 @router.post("/novy")
 async def doc_create(request: Request) -> Response:
-    conf, errors, echo = _confirmation(await request.form())
+    form = await request.form()
+    conf, errors, echo = _confirmation(form)
     status = 400
-    if not errors:
+    cash_warning = None if errors else _review_cash_warning(request, None, conf, form)
+    if not errors and not cash_warning:
         try:
             rec = _docs(request).confirm(None, conf)
         except (ReceivedError, LockedYearError) as exc:
@@ -300,7 +377,9 @@ async def doc_create(request: Request) -> Response:
             _rematch_bank(request)
             return RedirectResponse(f"/doklady/{rec['id']}?ulozeno=1", status_code=303)
     doc = {"id": "", "stav": "", "soubor": "", "nejista_pole": "", **echo}
-    return _form_page(request, doc, status_code=status, errors=errors, manual=True)
+    return _form_page(
+        request, doc, status_code=status, errors=errors, manual=True, cash_warning=cash_warning
+    )
 
 
 @router.get("/ares")
@@ -479,9 +558,11 @@ async def doc_take_over(request: Request, doc_id: str) -> Response:
 @router.post("/{doc_id}")
 async def doc_confirm(request: Request, doc_id: str) -> Response:
     doc = _get(request, doc_id)
-    conf, errors, echo = _confirmation(await request.form())
+    form = await request.form()
+    conf, errors, echo = _confirmation(form)
     status = 400
-    if not errors:
+    cash_warning = None if errors else _review_cash_warning(request, doc_id, conf, form)
+    if not errors and not cash_warning:
         try:
             _docs(request).confirm(doc_id, conf)
         except (ReceivedError, LockedYearError) as exc:
@@ -495,7 +576,9 @@ async def doc_confirm(request: Request, doc_id: str) -> Response:
                     f"/doklady/{nxt[0]['id']}?potvrzeno={doc_id}", status_code=303
                 )
             return RedirectResponse(f"/doklady/{doc_id}?ulozeno=1", status_code=303)
-    return _form_page(request, {**doc, **echo}, status_code=status, errors=errors)
+    return _form_page(
+        request, {**doc, **echo}, status_code=status, errors=errors, cash_warning=cash_warning
+    )
 
 
 @router.post("/{doc_id}/uhradit")
@@ -509,6 +592,23 @@ async def doc_pay(request: Request, doc_id: str) -> Response:
     if when and when > date.today():
         errors.append("Datum úhrady nesmí být v budoucnosti.")
     status = 400
+    cash_warning = None
+    if not errors and when and not form.get("pokladna_minus"):
+        doc = _get(request, doc_id)
+        if doc["stav"] == DocState.CONFIRMED and not doc["navazuje_na"]:
+            cash_warning = _cash_warning(request, doc_id, when, method, doc["castka"])
+    if cash_warning:
+        return _form_page(
+            request,
+            _get(request, doc_id),
+            status_code=400,
+            pay_warning=cash_warning,
+            pay_values={
+                "datum_uhrady": when.isoformat() if when else "",
+                "zpusob_uhrady": method,
+                "kod_transakce": str(form.get("kod_transakce", "")).strip(),
+            },
+        )
     if not errors and when:
         try:
             _docs(request).pay(

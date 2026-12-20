@@ -34,7 +34,9 @@ peněžního deníku s kódem transakce jako číslem dokladu.
      u odchozí platby shodný účet dodavatele, u platby kartou doklad už zaplacený kartou.
      Vyberte správný a klikněte na *Spárovat*.
    - **Zapsat jinak:** pohyb bez dokladu (pojistné, poplatek, úrok) zapíšete do deníku
-     s kategorií, vklad hotovosti nebo výběr do pokladny jako převod.
+     s kategorií, vklad hotovosti nebo výběr do pokladny jako převod. Kdyby vklad hotovosti
+     poslal pokladnu do minusu, aplikace ho nejdřív nezapíše a upozorní (*Pokladna by k … byla
+     v minusu o …*); chybí-li zapsaná tržba, doplňte ji, jinak klikněte na *Přesto uložit*.
    - **Nezapisovat:** jen pro duplicitu nebo omyl, s uvedeným důvodem.
 5. Částečná úhrada nechá fakturu otevřenou, doplatek se spáruje sám. U přeplatku se do deníku
    zapíše skutečně přijatá částka.

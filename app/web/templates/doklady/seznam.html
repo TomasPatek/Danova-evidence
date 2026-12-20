@@ -50,7 +50,7 @@
       <td class="c-wide">{{ d.dodavatel_nazev or "—" }}{% if d.popis %}<br><span class="muted">{{ d.popis }}</span>{% endif %}</td>
       <td class="hide-mobile c-meta" data-label="Vystaveno">{{ d.datum_vystaveni | cz_date }}</td>
       <td class="num c-amount">{% if d.castka %}{{ d.castka | czk }}{% else %}—{% endif %}</td>
-      <td class="c-corner"><span class="badge badge-doc-{{ d.stav | replace(' ', '-') }}">{{ d.stav }}</span>{% if d.typ == "vydaná faktura" %}<br><span class="badge">vaše faktura</span>{% endif %}{% if d.navazuje_na %}<br><span class="muted">k platbě {{ d.navazuje_na }}</span>{% endif %}</td>
+      <td class="c-corner"><span class="badge badge-doc-{{ d.stav | replace(' ', '-') }}">{{ d.stav }}</span>{% if d.typ == "vydaná faktura" %}<br><span class="badge">vaše faktura</span>{% endif %}{% if d.navazuje_na %}<br><span class="muted">k platbě {{ d.navazuje_na }}</span>{% endif %}{% if duplicates is defined and duplicates.get(d.id) %}<br><strong class="warn duplicate">Možná duplicita {% for dup in duplicates[d.id] %}<a href="/doklady/{{ dup.doc.id }}">{{ dup.doc.id }}</a>{{ ", " if not loop.last }}{% endfor %}</strong>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

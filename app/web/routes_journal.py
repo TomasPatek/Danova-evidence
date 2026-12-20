@@ -200,6 +200,10 @@ async def entry_create(request: Request) -> Response:
             else PaymentMethod.TRANSFER
         )
         journal = _journal(request)
+        if account is Account.CASH and v["smer"] == "výdaj" and not form.get("pokladna_minus"):
+            short = journal.cash_shortfall(when, amount)
+            if short is not None:
+                return _form(request, status_code=400, v=v, cash_warning=short.message())
         try:
             entry = journal.add(
                 EntryDraft(
@@ -262,6 +266,18 @@ async def transfer_create(request: Request) -> Response:
     status = 400
     if not errors and when and amount is not None:
         source, target = (Account.BANK, Account.CASH) if to_cash else (Account.CASH, Account.BANK)
+        short = None
+        if not to_cash and not form.get("pokladna_minus"):
+            short = _journal(request).cash_shortfall(when, amount)
+        if short is not None:
+            return render(
+                request,
+                "denik/prevod.html",
+                status_code=400,
+                v=v,
+                cash_warning=short.message(),
+                today=date.today(),
+            )
         try:
             _journal(request).transfer(when, source, target, amount, text, v["kod_transakce"])
         except (JournalError, LockedYearError) as exc:

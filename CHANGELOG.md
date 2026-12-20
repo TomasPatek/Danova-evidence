@@ -1,10 +1,22 @@
 # Changelog
 
 Všechny podstatné změny projektu. Formát vychází z [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/),
-verze se řídí [sémantickým verzováním](https://semver.org/lang/cs/). Změna formátu CSV, která
-vyžaduje migraci dat, je vždy nová hlavní verze.
+verze se řídí [sémantickým verzováním](https://semver.org/lang/cs/). Nová hlavní verze označuje
+velkou změnu chování nebo dat. Vždy jí je změna formátu CSV, která vyžaduje ruční migraci dat;
+postup pak popisují poznámky k vydání.
 
 ## [Nevydáno]
+
+## [2.0.0] - 2026-12-20
+
+Velké vydání: přejmenované menu (*Příjmy* a *Výdaje*), účtenky EET z MOJE eet, interní číslování
+přijatých dokladů, fotky a platby u zakázek a opravy z druhého kola kontroly aplikace.
+
+**Upozornění k aktualizaci:** data není potřeba ručně převádět. Nové sloupce a soubory se jen
+přidávají a interní čísla `V…` dostanou potvrzené doklady automaticky při prvním spuštění.
+Jakmile ale verze 2.0.0 data uloží, verze 1.x je už nenačte: návrat na 1.x je možný jen
+obnovou zálohy pořízené před aktualizací. Po aktualizaci zkontrolujte u rozpracovaných zakázek
+*stav práce* (zakázky, které už měly fakturu, ukazují *dokončeno*).
 
 ### Přidáno
 
@@ -378,7 +390,8 @@ faktur s více řádky z Air Bank přibude v další verzi.
   - Dokumentace: instalace, konfigurace, zálohování, aktualizace, formát CSV (generovaný z kódu),
     CONTRIBUTING, SECURITY, šablony issues a pull requestů.
 
-[Nevydáno]: https://github.com/TomasPatek/Danova-evidence/compare/v1.5.0...HEAD
+[Nevydáno]: https://github.com/TomasPatek/Danova-evidence/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/TomasPatek/Danova-evidence/compare/v1.5.0...v2.0.0
 [1.5.0]: https://github.com/TomasPatek/Danova-evidence/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/TomasPatek/Danova-evidence/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/TomasPatek/Danova-evidence/compare/v1.3.0...v1.4.0

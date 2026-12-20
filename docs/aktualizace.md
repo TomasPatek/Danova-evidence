@@ -23,7 +23,8 @@ Kontrolu vypnete v `.env` řádkem `KONTROLA_AKTUALIZACI=false`
 
 1. Přečtěte si [CHANGELOG](../CHANGELOG.md) nebo poznámky k vydání na
    [stránce Releases](https://github.com/TomasPatek/Danova-evidence/releases).
-   Nová **hlavní** verze (např. z 1.x na 2.0) mění formát dat a poznámky popisují migraci.
+   Nová **hlavní** verze (např. z 1.x na 2.0) přináší velké změny. Pokud je potřeba ručně
+   převést data, poznámky k vydání popíšou postup.
 2. Udělejte zálohu podle [zálohování](zalohovani.md).
 3. Přejděte do složky aplikace a stáhněte novou verzi.
 
@@ -61,7 +62,12 @@ Kontrolu vypnete v `.env` řádkem `KONTROLA_AKTUALIZACI=false`
 
 ### Migrace dat
 
-Zatím žádná verze migraci nevyžaduje. Až bude potřeba, poznámky k vydání popíšou přesný postup.
+Zatím žádná verze ruční migraci nevyžaduje. Až bude potřeba, poznámky k vydání popíšou přesný
+postup.
+
+**Z 1.x na 2.0:** data se převedou sama při prvním spuštění (nové sloupce, interní čísla `V…`
+přijatých dokladů). Verze 1.x pak už data nenačte, proto se na ni vrátíte jen obnovou zálohy
+pořízené před aktualizací (viz [zálohování](zalohovani.md)).
 
 ## Jak ověřit, že to funguje
 

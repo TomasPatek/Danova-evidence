@@ -13,6 +13,53 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
   stránka počítá v neuhrazených jen zbytek a zakázka v *uhrazeno* i částečné úhrady.
 - Vaše faktura z Air Bank, na které stojí, že je už zaplacená (např. hotově), se převezme jako
   uhrazená a příjem se zapíše do deníku. Při převzetí jde úhradu zaškrtnout nebo vypnout.
+- Fotky u zakázky: v detailu zakázky jde vyfotit nebo vybrat více fotek najednou, přidat
+  popisek, otevřít fotku a smazat ji. Fotky se zmenší a uloží bez polohy a dalších údajů
+  z fotoaparátu; jsou součástí zálohy. Nový soubor `zakazky-fotky.csv`.
+- Detail zakázky ukazuje platby: všechny úhrady jejích faktur a přijatých dokladů z peněžního
+  deníku (každá částečná úhrada zvlášť) se součty přijato a zaplaceno.
+- Přijaté doklady mají interní číslo `V2027-0001` ze souvislé řady roku. Přidělí se při
+  potvrzení, takže zahozené nahrávky nenechají mezeru, a u platby z účtu bez kódu transakce
+  je číslem dokladu v deníku. Doklady potvrzené dřív se očíslují při spuštění této verze
+  v pořadí čísel `PD`; uzamčené roky zůstanou beze změny. Nový sloupec `interni_cislo`.
+- Formulář faktury: tlačítko *Odebrat řádek*, číslo a mezisoučet u každé položky. Položka
+  s neplatnou cenou se označí a součet upozorní, že je neúplný.
+- Tlačítko *Vystavit podobnou* v detailu faktury: nová faktura předvyplněná podle zvolené,
+  i stornované.
+- Tlačítko *Označit jako odeslanou* pro faktury poslané z vlastní pošty nebo předané osobně.
+- Duplicitní přijatý doklad (stejný soubor, nebo stejný dodavatel a číslo dokladu) zůstane ve
+  frontě *Ke kontrole* s upozorněním a odkazem na původní doklad. Potvrdit ho jde jen se
+  zaškrtnutím *Není duplicita*. Dřív se stejný soubor tiše propojil k platbě původního dokladu.
+  Nové sloupce `otisk` a `neni_duplicita`.
+- Před uložením výdaje z pokladny, převodu z pokladny nebo hotově placeného dokladu aplikace
+  upozorní, když by pokladna šla do minusu, a nabídne *Přesto uložit*.
+- U úhrady faktury je vidět, jaká částka se zapíše (celá faktura nebo zbývá).
+- Před smazáním kontaktu, dokladu nebo zápisu v deníku, zrušením úhrady, zrušením spárování
+  platby a uzamčením roku se aplikace zeptá a uvede, čeho se akce týká.
+
+### Změněno
+
+- Menu: sekce *Faktury* se jmenuje *Příjmy* a *Doklady* se jmenují *Výdaje*. Adresy stránek
+  zůstaly stejné.
+- Zakázka má vlastní *stav práce* (poptávka, rozpracováno, dokončeno), který faktury nemění.
+  Stav *vyfakturováno* a *uhrazeno* nastavuje aplikace sama podle faktur a ručně ho zvolit
+  nejde. Nový sloupec `stav_prace` v `zakazky.csv`.
+- Na telefonu se seznamy faktur, dokladů a peněžního deníku zobrazují jako karty; stav
+  a částka jsou vidět bez posouvání do strany.
+- Úpravy v Nastavení se po uložení vrátí do Nastavení místo dalšího kroku průvodce.
+- V průvodci prvním spuštěním jde kliknout na hotové kroky a vrátit se tlačítkem *Zpět*.
+  Dokončit ho jde jen s vyplněnou firmou a bankovním účtem; do té doby ostatní stránky
+  vracejí na chybějící krok.
+- Menu zvýrazní aktuální sekci; stavy faktur se zobrazují s diakritikou.
+- V detailu faktury je zakázka jen jednou, změna je pod odkazem *Změnit*. Ve formuláři faktury
+  se jako odběratelé nabízejí jen odběratelé a zakázky jen zvoleného odběratele.
+- Odkaz *V deníku* u úhrady otevře správný měsíc a zvýrazní zápis.
+- Tlačítko *Vyfotit účtenku* na Přehledu rovnou otevře fotoaparát.
+- Najednou jde nahrát nejvýš 50 dokladů nebo notifikací banky; soubory navíc aplikace vypíše
+  jménem, nezahodí je potichu.
+- Nejvyšší částka dokladu, položky, platby a zápisu je 99 999 999,99 Kč; částky s více než
+  dvěma desetinnými místy aplikace odmítne, nezaokrouhlí je.
+- Po 10 špatných kódech pro první spuštění jsou další pokusy na 15 minut zablokované.
 
 ### Opraveno
 
@@ -91,6 +138,30 @@ vyžaduje migraci dat, je vždy nová hlavní verze.
 - Opětovné odeslání formuláře nové faktury (tlačítko Zpět a znovu Vystavit, dvojklik)
   nevystaví druhou fakturu, ale otevře tu už vystavenou. Datum vystavení nesmí být
   v budoucnosti.
+- Zápis do uzamčeného roku už nekončí chybovou stránkou; formulář zůstane vyplněný a hláška
+  je nad ním. Odmítnutá fotka účtenky (např. HEIC nebo uzamčený rok) teď ukáže důvod.
+- Roční přehled na telefonu už nepřetéká stránku do strany a smazat zápis v deníku jde
+  i na telefonu.
+- Zpět v prohlížeči po chybě v průvodci nevede na dotaz na opětovné odeslání formuláře. Po
+  chybě zůstane v nadpisu kontaktu jeho název a vyplněný důvod storna i údaje úhrady.
+- Přiřazení nebo odebrání faktury už nepřepíše stav zakázky nastavený ručně. Přehled
+  *Rozběhnuté* počítá i rozpracovanou zakázku se zálohovou fakturou.
+- Formulář faktury ukáže všechny chyby najednou a čísluje položky tak, jak jsou vidět.
+  Poškozený formulář s neúplnými položkami se odmítne místo tichého zahození řádků.
+- Chybná adresa nebo parametr (např. `/prehledy/abc.pdf`, `?strana=abc`) ukáže běžnou stránku
+  s chybou místo technického výpisu. Předmět e-mailu se zalomením řádku, nesmyslné hodnoty
+  v kroku *Číselná řada* ani neplatné datum z ARES u nového kontaktu už nezpůsobí chybu 500.
+- Uzamknout jde jen rok, za který aplikace vede záznamy; nevznikají prázdné složky roků.
+- Faktura nad 9 999 999,99 Kč vysvětlí v detailu i v PDF, proč nemá QR platbu.
+- U přijatých dokladů se kontroluje splatnost proti vystavení, variabilní symbol (jen číslice,
+  nejvýš 10) a číslo účtu dodavatele.
+- Oprava názvu dodavatele na dokladu už nezakládá nový kontakt. Úprava kontaktu nedovolí IČO,
+  které už má jiný kontakt, a *Načíst z ARES* v detailu kontaktu nehlásí shodu se sebou samým.
+- Zápis v deníku z dokladu neuvádí dodavatele dvakrát.
+- Karta majetku: navázaný doklad musí existovat a datum vyřazení nesmí být v budoucnosti.
+- Vlastní fakturu z fronty nejde potvrdit jako výdaj.
+- Čísla, id a roky přijímají jen běžné číslice 0–9. Řídicí znaky (např. NUL) se do CSV
+  neukládají.
 
 ## [1.5.0] - 2026-12-14
 

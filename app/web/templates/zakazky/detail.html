@@ -6,9 +6,56 @@
   <h1>{{ j.id }} {{ j.nazev }}</h1>
   <a class="button primary" href="/faktury/nova?zakazka={{ j.id }}">Vystavit fakturu</a>
 </div>
+<p class="job-state" id="stav-zakazky">Stav práce: <strong>{{ work.value }}</strong> · Fakturace: <strong>{{ billing.value if billing else "bez faktury" }}</strong></p>
 {% include "_errors.html" %}
 {% for w in warnings %}<div class="alert alert-warning" role="status">{{ w }}</div>{% endfor %}
 {% if request.query_params.get("ulozeno") %}<div class="alert alert-info" role="status">Uloženo.</div>{% endif %}
+<section class="card" id="fotky">
+  <h2>Fotky</h2>
+  {% if request.query_params.get("fotky") %}<div class="alert alert-info" role="status">Fotky jsou přidané.</div>{% endif %}
+  {% if request.query_params.get("popisek") %}<div class="alert alert-info" role="status">Popisek je uložený.</div>{% endif %}
+  {% if request.query_params.get("smazano") %}<div class="alert alert-info" role="status">Fotka je smazaná.</div>{% endif %}
+  {% if photo_info %}<div class="alert alert-info" role="status">{{ photo_info }}</div>{% endif %}
+  <form method="post" action="/zakazky/{{ j.id }}/fotky" enctype="multipart/form-data" class="photo-upload">
+    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+    <label>Vyfotit nebo vybrat fotky
+      <input type="file" name="fotky" accept="image/*" multiple required>
+    </label>
+    <label>Popisek (nepovinný)
+      <input type="text" name="popisek" maxlength="200" placeholder="např. stav před opravou">
+    </label>
+    <button type="submit" class="primary">Nahrát fotky</button>
+  </form>
+  <p class="muted">V telefonu můžete fotit rovnou, nebo vybrat fotky z knihovny, najednou nejvýš {{ max_photos }}. Fotky se zmenší a uloží bez polohy a dalších údajů z fotoaparátu.</p>
+  {% if photos %}
+  <ul class="gallery">
+    {% for f in photos %}
+    <li>
+      <figure>
+        <a href="/zakazky/{{ j.id }}/fotky/{{ f.id }}"><img src="/zakazky/{{ j.id }}/fotky/{{ f.id }}/nahled" alt="{{ f.popisek or 'Fotka ' ~ f.id }}" loading="lazy"></a>
+        <figcaption>{% if f.popisek %}{{ f.popisek }}<br>{% endif %}<span class="muted">{{ f.pridano | cz_date }}</span></figcaption>
+      </figure>
+      <details>
+        <summary>Upravit</summary>
+        <form method="post" action="/zakazky/{{ j.id }}/fotky/{{ f.id }}">
+          <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+          <label>Popisek
+            <input type="text" name="popisek" value="{{ f.popisek }}" maxlength="200">
+          </label>
+          <button type="submit">Uložit popisek</button>
+        </form>
+        <form method="post" action="/zakazky/{{ j.id }}/fotky/{{ f.id }}/smazat"
+              hx-post="/zakazky/{{ j.id }}/fotky/{{ f.id }}/smazat"
+              hx-confirm="Opravdu smazat fotku{{ ' „' ~ f.popisek ~ '“' if f.popisek }}? Smazání nejde vrátit.">
+          <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+          <button type="submit" class="danger">Smazat fotku</button>
+        </form>
+      </details>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">Zatím bez fotek.</p>{% endif %}
+</section>
 <div class="grid">
   <div class="stack">
     <section class="card">
@@ -20,6 +67,29 @@
         <dt>Rozdíl</dt><dd><strong class="{{ 'warn' if totals.rozdil < 0 }}">{{ totals.rozdil | czk }}</strong></dd>
       </dl>
       <p class="muted">Rozdíl = vyfakturováno bez storen minus přijaté doklady přiřazené k zakázce a výdaje zapsané k zakázce přímo v deníku (u zaplacených skutečně zaplacená částka z deníku; doklad navazující na jinou platbu se nepočítá podruhé).</p>
+    </section>
+    <section class="card" id="platby">
+      <h2>Platby</h2>
+      {% if payments.rows %}
+      <div class="table-wrap">
+      <table class="list payments">
+        <thead><tr><th>Platba</th><th>V deníku a doklad</th></tr></thead>
+        <tbody>
+        {% for p in payments.rows %}{% set e = p.entry %}
+          <tr>
+            <td class="nowrap"><strong class="{{ 'income' if e.smer == 'příjem' else 'expense' }}">{{ "+" if e.smer == "příjem" else "−" }}{{ e.castka | czk }}</strong><br>{{ e.datum_uhrady | cz_date }}</td>
+            <td><a href="/denik?rok={{ e.datum_uhrady.year }}#{{ e.id }}">{{ e.cislo_dokladu }}</a> <span class="muted">{{ e.ucet }}</span><br><a href="{{ p.href }}">{{ p.label }}</a>{% if p.detail %} <span class="muted">({{ p.detail }})</span>{% endif %}{% if p.counterparty %}<br><span class="muted">{{ p.counterparty }}</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <dl class="facts">
+        <dt>Přijato</dt><dd>{{ payments.prijato | czk }}</dd>
+        <dt>Zaplaceno</dt><dd>{{ payments.zaplaceno | czk }}</dd>
+      </dl>
+      <p class="muted">Úhrady faktur a přijatých dokladů zakázky z peněžního deníku, každá částečná úhrada zvlášť. Úhradu zadáte u faktury, u dokladu nebo v deníku.</p>
+      {% else %}<p class="muted">Zatím žádná platba. Objeví se tu úhrady faktur a přijatých dokladů zakázky z peněžního deníku.</p>{% endif %}
     </section>
     <section class="card">
       <h2>Náklady</h2>

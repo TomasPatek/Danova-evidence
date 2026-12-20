@@ -81,7 +81,9 @@ def test_contact_job_invoice_payment(page: Page, demo_url: str) -> None:
     page.get_by_role("button", name="Označit jako uhrazenou").click()
     expect(page.locator("h1 .badge")).to_have_text("uhrazena")
     page.goto(job_url)
-    expect(page.locator("select[name=stav]")).to_have_value("uhrazeno")
+    expect(page.locator("#stav-zakazky")).to_contain_text("Fakturace: uhrazeno")
+    # The work state the user set stays as it was.
+    expect(page.locator("select[name=stav]")).to_have_value("rozpracováno")
 
 
 def test_cancel_invoice(page: Page, demo_url: str) -> None:

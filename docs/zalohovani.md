@@ -2,8 +2,8 @@
 
 ## K čemu slouží
 
-Všechna data aplikace jsou ve dvou složkách: `data` (evidence, doklady, audit) a `config`
-(nastavení, heslo, logo). Aplikace je každou noc zašifruje a uloží do cloudu nebo do jiné
+Všechna data aplikace jsou ve dvou složkách: `data` (evidence, doklady, fotky zakázek, audit)
+a `config` (nastavení, heslo, logo). Aplikace je každou noc zašifruje a uloží do cloudu nebo do jiné
 složky (program [restic](https://restic.net), cloud přes [rclone](https://rclone.org)).
 Ze zálohy obnovíte celou evidenci na jiném počítači.
 

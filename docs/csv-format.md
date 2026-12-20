@@ -77,10 +77,24 @@ Zakázky. Faktury, doklady a platby se k nim připojují přes `zakazka_id`.
 | `kontakt_id` | text | Zákazník, odkaz na `kontakty.csv`. |
 | `nazev` | text | Krátký název zakázky. |
 | `adresa_realizace` | text | Kde se zakázka provádí. |
-| `stav` | text | `poptávka`, `rozpracováno`, `dokončeno`, `vyfakturováno` nebo `uhrazeno`. |
+| `stav` | text | Celkový stav: `poptávka`, `rozpracováno`, `dokončeno`, `vyfakturováno` nebo `uhrazeno`. Bez nestornované faktury je stejný jako `stav_prace`; s fakturou ho aplikace nastaví na `vyfakturováno`, a když jsou všechny nestornované faktury zaplacené, na `uhrazeno`. |
 | `datum_zalozeni` | datum (`RRRR-MM-DD`) | Kdy byla zakázka založena. |
 | `datum_dokonceni` | datum (`RRRR-MM-DD`) | Kdy byla dokončena; prázdné, dokud běží. |
 | `poznamka` | text | Volná poznámka. |
+| `stav_prace` | text | Stav práce, jak ho nastavil uživatel: `poptávka`, `rozpracováno` nebo `dokončeno`. Faktury ho nemění. Prázdné u zakázek ze starších verzí: pak platí `stav`, a pokud je to `vyfakturováno` nebo `uhrazeno`, bere se zakázka jako `dokončeno`. |
+
+### `zakazky-fotky.csv`
+
+Fotky k zakázkám. Soubory jsou ve složce `zakazky/<id zakázky>/` vedle tohoto souboru: `<id>.jpg` (zmenšená fotka bez údajů EXIF, tedy i bez polohy) a `<id>-nahled.jpg` (náhled do galerie).
+
+| Sloupec | Typ | Popis |
+| --- | --- | --- |
+| `id` | text | Neměnný identifikátor `FNNNN`, např. `F0001`. |
+| `zakazka_id` | text | Zakázka, odkaz na `zakazky.csv`. |
+| `soubor` | text | Cesta k fotce v `/data`, např. `zakazky/Z2026-001/F0001.jpg`. |
+| `popisek` | text | Popisek fotky; může být prázdný. |
+| `pridano` | datum a čas (`RRRR-MM-DDTHH:MM:SS+01:00`) | Kdy byla fotka nahrána. |
+| `puvodni_nazev` | text | Název souboru z telefonu nebo počítače. |
 
 ### `RRRR/faktury-vydane.csv`
 

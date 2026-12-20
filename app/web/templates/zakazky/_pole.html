@@ -12,9 +12,10 @@
   <input type="text" name="adresa_realizace" value="{{ j.adresa_realizace }}">
 </label>
 <div class="row">
-  <label>Stav
-    <select name="stav">
-      {% for s in states %}<option value="{{ s.value }}" {{ 'selected' if j.stav == s.value }}>{{ s.value }}</option>{% endfor %}
+  <label>Stav práce
+    {% set current = j.stav_prace or j.stav %}
+    <select name="stav" aria-describedby="stav-napoveda">
+      {% for s in states %}<option value="{{ s.value }}" {{ 'selected' if current == s.value }}>{{ s.value }}</option>{% endfor %}
     </select>
   </label>
   <label>Založeno
@@ -24,6 +25,7 @@
     <input type="date" name="datum_dokonceni" value="{{ j.datum_dokonceni or '' }}">
   </label>
 </div>
+<p class="hint muted" id="stav-napoveda">Stav <em>vyfakturováno</em> a <em>uhrazeno</em> nastaví aplikace sama podle faktur zakázky. Stav práce se tím nezmění.</p>
 <label>Poznámka
   <textarea name="poznamka" rows="2">{{ j.poznamka }}</textarea>
 </label>

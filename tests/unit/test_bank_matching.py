@@ -62,6 +62,7 @@ def storage(tmp_path: Path) -> Storage:
             "datum_zalozeni": date(2026, 1, 2),
             "datum_dokonceni": None,
             "poznamka": "",
+            "stav_prace": "",
         }
     )
     return s

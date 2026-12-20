@@ -2,8 +2,8 @@
 
 ## K čemu slouží
 
-Návod popisuje každodenní práci s fakturami: založení odběratele (i přes ARES), zakázky,
-vystavení a oprava faktury s QR platbou, odeslání e-mailem, označení úhrady a storno.
+Návod popisuje každodenní práci s fakturami: založení odběratele (i přes ARES), zakázky
+s fotkami a přehledem plateb, vystavení a oprava faktury s QR platbou, odeslání e-mailem, označení úhrady a storno.
 
 ![Detail faktury](img/faktura-detail.png)
 
@@ -30,12 +30,50 @@ Uložený kontakt funguje i bez internetu. Údaje z ARES aktualizujete tlačítk
 
 1. *Zakázky* → *Nová zakázka*, vyberte zákazníka a vyplňte název.
 2. Adresa realizace se předvyplní podle adresy zákazníka.
-3. Stav měňte podle průběhu: poptávka → rozpracováno → dokončeno.
+3. *Stav práce* měňte podle průběhu: poptávka → rozpracováno → dokončeno.
 
-Na stav *vyfakturováno* a *uhrazeno* přepne zakázku aplikace sama podle jejích faktur.
+Stav *vyfakturováno* a *uhrazeno* ručně nastavit nejde. Aplikace ho ukáže sama podle faktur
+zakázky, v detailu zakázky jako *Fakturace* a v seznamu zakázek ve sloupci *Stav*.
 Zakázka může mít faktur víc (třeba zálohu a doplatek): *uhrazeno* je, až když jsou zaplacené
 všechny nestornované. Nová faktura k uhrazené zakázce ji vrátí na *vyfakturováno*.
-Dokončená zakázka bez faktury se zobrazí na *Přehledu* jako upozornění.
+
+Stav práce, který jste nastavili, faktury nikdy nepřepíšou. Rozpracovaná zakázka se zaplacenou
+zálohou zůstane rozpracovaná a na *Přehledu* se počítá mezi *Rozběhnuté*. Když fakturu od
+zakázky odeberete nebo ji stornujete, zakázka se vrátí na svůj stav práce. Filtr *rozpracováno*
+v seznamu zakázek ukáže i rozpracované zakázky, které už fakturu mají.
+
+Dokončená zakázka bez faktury se zobrazí na *Přehledu* jako upozornění. Upozornění dostanete
+i u materiálu nakoupeného na zakázku až po její poslední faktuře.
+
+### 2a. Přidejte fotky k zakázce
+
+Fotky se hodí na místě realizace: stav před opravou, skryté rozvody, hotová práce.
+
+1. Otevřete detail zakázky. Část *Fotky* je hned pod názvem.
+2. Klepněte na *Vyfotit nebo vybrat fotky* (na počítači *Vybrat soubory*). iPhone nabídne
+   *Vyfotit*, *Knihovnu fotek* i *Vybrat soubor*. Najednou můžete vybrat až 20 fotek.
+3. Volitelně vyplňte *Popisek*. Platí pro všechny fotky nahrané najednou.
+4. Klepněte na *Nahrát fotky*.
+
+Fotky se ukážou jako náhledy. Klepnutím na náhled otevřete fotku v plné velikosti, zpět se
+vrátíte tlačítkem *Zpět*. Popisek změníte nebo fotku smažete po klepnutí na *Upravit* pod ní.
+Smazání se musí potvrdit a nejde vrátit.
+
+Aplikace přijme fotky JPEG, PNG a WebP do 20 MB. Každou otočí podle údajů z fotoaparátu,
+zmenší na nejvýš 2000 bodů na delší straně a uloží jako JPEG. Poloha (GPS) a ostatní údaje
+z fotoaparátu se neukládají. Fotky jsou ve složce `data/zakazky/<číslo zakázky>/` a seznam
+v `data/zakazky-fotky.csv`. Noční záloha je obsahuje. Každé přidání, změna popisku a smazání
+se zapíše do `audit.csv`.
+
+### 2b. Zkontrolujte platby zakázky
+
+V detailu zakázky je část *Platby*. Ukazuje všechny úhrady faktur a přijatých dokladů zakázky
+z peněžního deníku: částku, datum, číslo zápisu v deníku (odkaz vede přímo na zápis), hotovost
+nebo banku, doklad a protistranu. Každá částečná úhrada je na vlastním řádku. Pod seznamem je
+součet *Přijato* (úhrady faktur) a *Zaplaceno* (úhrady přijatých dokladů).
+
+Seznam slouží jen ke kontrole. Úhradu zadáte u faktury (krok 5), u přijatého dokladu nebo
+v peněžním deníku.
 
 ### 3. Vystavte fakturu
 
@@ -132,6 +170,9 @@ v Air Bank a převezměte znovu (původní nejdřív stornujte).
   Platbu neodesílejte, jde jen o kontrolu.
 - V souboru `data/RRRR/faktury-vydane.csv` je řádek s fakturou
   (popis sloupců v [Formátu CSV](csv-format.md)).
+- Po úhradě faktury k zakázce je v detailu zakázky *Fakturace: uhrazeno* a v části *Platby*
+  řádek s úhradou. *Stav práce* zůstal, jak jste ho nastavili.
+- Nahraná fotka je v detailu zakázky v části *Fotky* a po klepnutí se otevře celá.
 
 ## Časté problémy
 
@@ -148,3 +189,13 @@ v Air Bank a převezměte znovu (původní nejdřív stornujte).
   použijte *Zrušit úhradu*. Jen zakázku změníte i bez toho (krok 3b).
 - **Zakázka chybí v nabídce u faktury:** patří jinému zákazníkovi. Fakturu lze přiřadit jen
   k zakázce jejího odběratele.
+- **„Stav … nejde nastavit ručně“:** stav *vyfakturováno* a *uhrazeno* se řídí fakturami
+  zakázky. Vystavte fakturu, nebo označte úhradu. Ručně nastavíte jen stav práce.
+- **Zakázka ze starší verze ukazuje stav práce *dokončeno*, i když práce běží:** u zakázek,
+  které už měly fakturu, si dřívější verze stav práce nepamatovaly. Nastavte ho v detailu
+  zakázky a klikněte na *Uložit změny*; od té doby ho faktury nezmění.
+- **Fotka se nenahrála, „formát HEIC“:** fotku z iPhonu nahrávejte přímo v aplikaci (Safari
+  ji při nahrání převede na JPEG sám). Pokud jste soubor HEIC zkopírovali jinak, v iPhonu
+  zvolte *Nastavení* → *Fotoaparát* → *Formáty* → *Nejkompatibilnější*, nebo fotku převeďte.
+- **Fotka se nenahrála, „soubor je větší než 20 MB“:** jde o fotku ve velmi vysokém rozlišení
+  (třeba ProRAW). Vyfoťte ji znovu v běžném režimu, nebo ji před nahráním zmenšete.

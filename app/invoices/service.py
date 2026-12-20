@@ -15,7 +15,7 @@ from app.invoices.numbering import NumberingError, next_number, parse_number
 from app.invoices.schemas import FAKTURY_SCHEMA, POLOZKY_SCHEMA, InvoiceState
 from app.invoices.spayd import SpaydError, build_spayd
 from app.invoices.totals import invoice_total, line_total
-from app.jobs import ZAKAZKY_SCHEMA, JobState
+from app.jobs import ZAKAZKY_SCHEMA, refresh_job_state
 from app.journal import (
     Account,
     EntryDraft,
@@ -605,8 +605,7 @@ class InvoiceService:
         state = InvoiceState.SENT if invoice["datum_odeslani"] else InvoiceState.ISSUED
         cislo = invoice["cislo"]
         record = self._table_for(cislo).update(cislo, {"stav": state.value, "datum_uhrady": None})
-        if record["zakazka_id"]:
-            self._set_job_state(record["zakazka_id"], JobState.INVOICED, only_from=(JobState.PAID,))
+        self._sync_job(record["zakazka_id"])
         return record
 
     def cancel(self, cislo: str, reason: str, render_pdf: PdfRenderer | None = None) -> Record:
@@ -627,13 +626,7 @@ class InvoiceService:
         if render_pdf is not None and not record.get("zdroj"):
             # The PDF gets the cancellation banner and loses the payment QR code.
             record = self.write_pdf(record, render_pdf)
-        job_id = record["zakazka_id"]
-        if job_id:
-            active = [i for i in self.job_invoices(job_id) if i["stav"] != InvoiceState.CANCELLED]
-            if not active:
-                self._set_job_state(job_id, JobState.DONE, only_from=(JobState.INVOICED,))
-            else:
-                self._sync_job_after_payment(job_id)
+        self._sync_job(record["zakazka_id"])
         return record
 
     # -- jobs ------------------------------------------------------------------
@@ -670,33 +663,19 @@ class InvoiceService:
 
     def _attach_job(self, job_id: str) -> None:
         """A job got an invoice: it is invoiced, or paid if all its invoices are paid."""
-        self._set_job_state(
-            job_id,
-            JobState.INVOICED,
-            only_from=(JobState.INQUIRY, JobState.IN_PROGRESS, JobState.DONE, JobState.PAID),
-        )
-        self._sync_job_after_payment(job_id)
+        self._sync_job(job_id)
 
     def _release_job(self, job_id: str) -> None:
-        """A job lost an invoice: back to done if none is left, paid if the rest is paid."""
-        active = [i for i in self.job_invoices(job_id) if i["stav"] != InvoiceState.CANCELLED]
-        if not active:
-            self._set_job_state(job_id, JobState.DONE, only_from=(JobState.INVOICED, JobState.PAID))
-        else:
-            self._sync_job_after_payment(job_id)
+        """A job lost an invoice: back to its work state if none is left."""
+        self._sync_job(job_id)
 
     def _sync_job_after_payment(self, job_id: str) -> None:
-        if not job_id:
-            return
-        active = [i for i in self.job_invoices(job_id) if i["stav"] != InvoiceState.CANCELLED]
-        if active and all(i["stav"] == InvoiceState.PAID for i in active):
-            self._set_job_state(job_id, JobState.PAID, only_from=(JobState.INVOICED,))
+        self._sync_job(job_id)
 
-    def _set_job_state(self, job_id: str, state: JobState, only_from: tuple[JobState, ...]) -> None:
-        jobs = self.storage.table(ZAKAZKY_SCHEMA)
-        job = jobs.get(job_id)
-        if job is not None and job["stav"] in only_from:
-            jobs.update(job_id, {"stav": state.value})
+    def _sync_job(self, job_id: str) -> None:
+        """Recompute the job's overall state; the work state set by hand is never touched."""
+        if job_id:
+            refresh_job_state(self.storage.table(ZAKAZKY_SCHEMA), job_id, self.job_invoices(job_id))
 
 
 def _year_of(cislo: str) -> int | None:

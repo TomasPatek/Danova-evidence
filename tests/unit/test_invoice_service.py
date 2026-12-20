@@ -50,6 +50,7 @@ def job(
         "datum_zalozeni": date(2026, 1, 5),
         "datum_dokonceni": None,
         "poznamka": "",
+        "stav_prace": "",
     }
 
 
@@ -217,10 +218,41 @@ def test_job_follows_invoice_lifecycle(svc: InvoiceService, storage: Storage) ->
     assert jobs.get("Z2026-001")["stav"] == "uhrazeno"  # type: ignore[index]
 
 
-def test_cancelling_all_invoices_returns_job_to_done(svc: InvoiceService, storage: Storage) -> None:
+def test_cancelling_all_invoices_returns_job_to_its_work_state(
+    svc: InvoiceService, storage: Storage
+) -> None:
     inv = svc.issue(draft(zakazka="Z2026-001"))
     svc.cancel(inv["cislo"], "Duplicitní")
-    assert storage.table(ZAKAZKY_SCHEMA).get("Z2026-001")["stav"] == "dokončeno"  # type: ignore[index]
+    job_row = storage.table(ZAKAZKY_SCHEMA).get("Z2026-001")
+    assert job_row is not None
+    assert (job_row["stav"], job_row["stav_prace"]) == ("rozpracováno", "rozpracováno")
+
+
+def test_invoices_never_overwrite_the_work_state(svc: InvoiceService, storage: Storage) -> None:
+    """Audit finding: a job in progress jumped to "uhrazeno" and ended up "dokončeno"."""
+    jobs = storage.table(ZAKAZKY_SCHEMA)
+    inv = svc.issue(draft())
+    svc.mark_paid(inv["cislo"], date(2026, 2, 20), today=date(2026, 3, 1))
+    svc.assign_job(inv["cislo"], "Z2026-001")
+    row = jobs.get("Z2026-001")
+    assert row is not None
+    assert (row["stav"], row["stav_prace"]) == ("uhrazeno", "rozpracováno")
+    svc.assign_job(inv["cislo"], "")
+    row = jobs.get("Z2026-001")
+    assert row is not None
+    assert (row["stav"], row["stav_prace"]) == ("rozpracováno", "rozpracováno")
+
+
+def test_billed_job_from_an_older_version_counts_as_done(
+    svc: InvoiceService, storage: Storage
+) -> None:
+    jobs = storage.table(ZAKAZKY_SCHEMA)
+    jobs.insert(job("Z2026-002", stav="vyfakturováno"))  # stav_prace empty: older row
+    inv = svc.issue(draft(zakazka="Z2026-002"))
+    svc.cancel(inv["cislo"], "Omyl")
+    row = jobs.get("Z2026-002")
+    assert row is not None
+    assert (row["stav"], row["stav_prace"]) == ("dokončeno", "dokončeno")
 
 
 def test_paid_and_unpaid(svc: InvoiceService) -> None:
@@ -349,7 +381,7 @@ def test_update_moves_invoice_between_jobs(svc: InvoiceService, storage: Storage
     jobs.insert(job("Z2026-002", stav="dokončeno"))
     inv = svc.issue(draft(zakazka="Z2026-001"))
     svc.update(inv["cislo"], draft(zakazka="Z2026-002"))
-    assert jobs.get("Z2026-001")["stav"] == "dokončeno"  # type: ignore[index]
+    assert jobs.get("Z2026-001")["stav"] == "rozpracováno"  # type: ignore[index]
     assert jobs.get("Z2026-002")["stav"] == "vyfakturováno"  # type: ignore[index]
 
 

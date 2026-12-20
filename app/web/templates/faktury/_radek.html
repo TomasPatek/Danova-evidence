@@ -1,4 +1,4 @@
-<div class="line">
+<div class="line{{ ' line-invalid' if line.invalid }}">
   <label class="line-desc">Popis
     <input type="text" name="popis" value="{{ line.popis }}">
   </label>
@@ -9,6 +9,11 @@
     <input type="text" name="jednotka" value="{{ line.jednotka }}" list="jednotky">
   </label>
   <label class="line-price">Cena za jednotku (Kč)
-    <input type="text" name="cena" value="{{ line.cena }}" inputmode="decimal">
+    <input type="text" name="cena" value="{{ line.cena }}" inputmode="decimal"{{ ' aria-invalid="true"' | safe if line.invalid }}>
   </label>
+  <div class="line-foot">
+    <span class="line-no">Položka {{ n or "" }}</span>
+    <span class="line-sum" aria-live="polite">{% if line.invalid %}<span class="warn">neplatné množství nebo cena</span>{% elif line.celkem is not none and not line.blank %}Celkem {{ line.celkem | czk }}{% endif %}</span>
+    <button type="button" class="line-remove">Odebrat řádek</button>
+  </div>
 </div>

@@ -12,6 +12,10 @@
     <a href="/pruvodce/posta">Pošta</a>. Do té doby můžete
     <a href="/faktury/{{ inv.cislo }}/pdf">stáhnout PDF</a> a poslat ho z vlastní pošty.
   </div>
+  {% if inv.stav == "vystavena" %}
+  <p>Až fakturu pošlete z vlastní pošty (nebo ji předáte osobně), označte ji jako odeslanou:</p>
+  {% include "faktury/_oznacit_odeslanou.html" %}
+  {% endif %}
   {% else %}
   <form method="post" action="/faktury/{{ inv.cislo }}/odeslat">
     <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">

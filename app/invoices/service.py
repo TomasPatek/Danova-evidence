@@ -171,7 +171,13 @@ class InvoiceService:
 
     # -- issuing ---------------------------------------------------------------
 
-    def _validate(self, draft: InvoiceDraft) -> None:
+    def problems(self, draft: InvoiceDraft, lines: bool = True, dates: bool = True) -> list[str]:
+        """Everything wrong with a draft (Czech messages).
+
+        ``lines=False`` skips the checks of the lines and the total (the form already
+        reported its own line errors); ``dates=False`` skips comparing the dates (one of
+        them did not parse).
+        """
         errors = []
         if self.storage.table(KONTAKTY_SCHEMA).get(draft.kontakt_id) is None:
             errors.append("Vyberte odběratele.")
@@ -181,20 +187,25 @@ class InvoiceService:
                 errors.append("Zakázka neexistuje.")
             elif job["kontakt_id"] != draft.kontakt_id:
                 errors.append("Zakázka patří jinému zákazníkovi.")
-        if not draft.lines:
-            errors.append("Faktura musí mít aspoň jednu položku.")
-        for i, line in enumerate(draft.lines, start=1):
-            if not line.popis.strip():
-                errors.append(f"Položka {i}: chybí popis.")
-            if line.mnozstvi == 0:
-                errors.append(f"Položka {i}: množství nesmí být nula.")
-        if draft.lines:
-            try:
-                draft.total  # noqa: B018 - validates the sum
-            except ValueError:
-                errors.append("Celková částka faktury musí být kladná.")
-        if draft.datum_splatnosti < draft.datum_vystaveni:
+        if lines:
+            if not draft.lines:
+                errors.append("Faktura musí mít aspoň jednu položku.")
+            for i, line in enumerate(draft.lines, start=1):
+                if not line.popis.strip():
+                    errors.append(f"Položka {i}: chybí popis.")
+                if line.mnozstvi == 0:
+                    errors.append(f"Položka {i}: množství nesmí být nula.")
+            if draft.lines:
+                try:
+                    draft.total  # noqa: B018 - validates the sum
+                except ValueError:
+                    errors.append("Celková částka faktury musí být kladná.")
+        if dates and draft.datum_splatnosti < draft.datum_vystaveni:
             errors.append("Datum splatnosti nesmí být dřív než datum vystavení.")
+        return errors
+
+    def _validate(self, draft: InvoiceDraft) -> None:
+        errors = self.problems(draft)
         if errors:
             raise InvoiceError("\n".join(errors))
 
@@ -463,6 +474,21 @@ class InvoiceService:
         if invoice["stav"] == InvoiceState.ISSUED:
             changes["stav"] = InvoiceState.SENT.value
         return self._table_for(cislo).update(cislo, changes)
+
+    def mark_sent_by_hand(self, cislo: str, when: date, today: date | None = None) -> Record:
+        """The user sent the PDF another way (own mail, in person): same state as e-mail.
+
+        Like sending by e-mail it is allowed in a locked year (only the sending columns
+        change); the change is in the audit log as every other one.
+        """
+        invoice = self._require(cislo)
+        if invoice["stav"] != InvoiceState.ISSUED:
+            raise InvoiceError("Jako odeslanou lze označit jen vystavenou fakturu.")
+        if when > (today or date.today()):
+            raise InvoiceError("Datum odeslání nesmí být v budoucnosti.")
+        if when < invoice["datum_vystaveni"]:
+            raise InvoiceError("Datum odeslání nesmí být dřív než datum vystavení.")
+        return self.mark_sent(cislo, when)
 
     def paid_amount(self, cislo: str) -> Decimal:
         """Sum of payments of the invoice recorded in the cash book."""

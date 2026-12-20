@@ -1,0 +1,9 @@
+{% if inv.stav == "vystavena" %}
+<form method="post" action="/faktury/{{ inv.cislo }}/odeslana" class="inline-form mark-sent">
+  <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+  <label>Odesláno dne
+    <input type="date" name="datum_odeslani" value="{{ today.isoformat() }}" min="{{ inv.datum_vystaveni.isoformat() }}" max="{{ today.isoformat() }}" required>
+  </label>
+  <button type="submit">Označit jako odeslanou</button>
+</form>
+{% endif %}

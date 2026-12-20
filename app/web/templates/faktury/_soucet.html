@@ -1,1 +1,7 @@
-<p id="soucet" class="sum" aria-live="polite">Celkem k úhradě: <strong>{% if total is not none %}{{ total | czk }}{% else %}—{% endif %}</strong></p>
+<div id="soucet" aria-live="polite">
+  <p class="sum">Celkem k úhradě: <strong>{% if total is not none %}{{ total | czk }}{% else %}—{% endif %}</strong></p>
+  {% if invalid_rows %}<p class="warn" role="alert">Součet je neúplný: {{ "položka" if invalid_rows | length == 1 else "položky" }} {{ invalid_rows | join(", ") }} {{ "nemá" if invalid_rows | length == 1 else "nemají" }} platné množství nebo cenu.</p>{% endif %}
+  {% if lines is defined %}
+  <ol class="line-totals" hidden>{% for line in lines %}<li data-stav="{{ 'invalid' if line.invalid else ('blank' if line.blank or line.celkem is none else 'ok') }}">{% if not line.invalid and not line.blank and line.celkem is not none %}Celkem {{ line.celkem | czk }}{% endif %}</li>{% endfor %}</ol>
+  {% endif %}
+</div>

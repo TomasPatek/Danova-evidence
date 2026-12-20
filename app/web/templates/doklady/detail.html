@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ d.id or "Nový doklad" }} · Daňová evidence{% endblock %}
 {% block content %}
-<p class="crumbs"><a href="/doklady{{ '?filtr=kontrola' if d.stav == 'ke kontrole' }}">Přijaté doklady</a></p>
+<p class="crumbs"><a href="/doklady{{ '?filtr=kontrola' if d.stav == 'ke kontrole' }}">Výdaje</a></p>
 <div class="page-head">
   <h1>{% if manual is defined and manual %}Ruční zadání dokladu{% else %}{{ d.id }} <span class="badge badge-doc-{{ d.stav | replace(' ', '-') }}">{{ d.stav }}</span>{% endif %}</h1>
   {% if d.soubor and kind %}<a class="button" href="/doklady/{{ d.id }}/soubor">Stáhnout originál</a>{% endif %}

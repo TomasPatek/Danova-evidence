@@ -77,7 +77,7 @@ v peněžním deníku.
 
 ### 3. Vystavte fakturu
 
-1. V detailu zakázky nebo kontaktu klikněte na *Vystavit fakturu* (nebo *Faktury* → *Nová faktura*).
+1. V detailu zakázky nebo kontaktu klikněte na *Vystavit fakturu* (nebo *Příjmy* → *Nová faktura*).
 2. Zkontrolujte odběratele, zakázku a data. Splatnost se předvyplní podle nastavení.
    *Odběratel* nabízí jen kontakty typu *odběratel* nebo *obojí*. *Zakázka* nabízí jen
    neuhrazené zakázky vybraného odběratele; po změně odběratele se nabídka sama obnoví.
@@ -126,7 +126,7 @@ Stav zakázky se přepočítá podle jejích faktur, u zakázky, ze které faktu
 ### 3c. Faktury vystavené v Air Bank
 
 Fakturu vystavenou v internetovém bankovnictví Air Bank přepošlete na fakturační schránku
-(nebo ji nahrajte v *Doklady*). Aplikace ji pozná podle vašeho IČO jako dodavatele a platby
+(nebo ji nahrajte ve *Výdajích*). Aplikace ji pozná podle vašeho IČO jako dodavatele a platby
 na váš účet a ve frontě *Ke kontrole* ji označí jako *vaše faktura*.
 
 1. Otevřete ji, zkontrolujte číslo, odběratele (vyberte existující kontakt, nebo se založí nový),
@@ -183,7 +183,7 @@ Když odesílání e-mailů není nastavené, odkáže na toto tlačítko i str�
 
 ## Jak ověřit, že to funguje
 
-- V seznamu *Faktury* je nová faktura se správnou částkou a stavem *vystavená*. V CSV je
+- V seznamu *Příjmy* je nová faktura se správnou částkou a stavem *vystavená*. V CSV je
   stav uložený bez diakritiky (`vystavena`, `odeslana`, `uhrazena`, `stornovana`).
 - PDF obsahuje vaše údaje, údaje odběratele, položky, text „Nejsem plátce DPH.“ a QR kód.
 - QR kód načtený v bankovní aplikaci ukáže správný účet, částku a variabilní symbol.

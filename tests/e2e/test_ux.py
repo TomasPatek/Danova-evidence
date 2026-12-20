@@ -45,7 +45,7 @@ def test_lists_fit_the_screen(page: Page, demo_url: str) -> None:
 def test_menu_marks_the_section(page: Page, demo_url: str) -> None:
     login(page, demo_url)
     page.goto(demo_url + "/faktury")
-    expect(page.locator("nav.nav [aria-current=page]")).to_have_text("Faktury")
+    expect(page.locator("nav.nav [aria-current=page]")).to_have_text("Příjmy")
     page.goto(f"{demo_url}/prehledy?rok={YEAR}")
     expect(page.locator("nav.nav [aria-current=page]")).to_have_text("Deník")
 

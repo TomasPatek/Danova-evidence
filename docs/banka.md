@@ -25,7 +25,7 @@ peněžního deníku s kódem transakce jako číslem dokladu.
    - **notifikace banky** → bankovní pohyb v *Bance*, přesun do složky *Zpracováno*.
      Aplikace ověří elektronický podpis banky (DKIM). Zpráva, která se za banku jen vydává,
      se nezpracuje a zůstane ve schránce jako neznámý e-mail,
-   - **zpráva s PDF, fotkou nebo ISDOC** → doklad v *Doklady → Ke kontrole*, přesun do *Zpracováno*,
+   - **zpráva s PDF, fotkou nebo ISDOC** → doklad ve *Výdaje → Ke kontrole*, přesun do *Zpracováno*,
    - **ostatní** zůstanou ve schránce k ručnímu posouzení (aplikace je čte jen jednou).
 3. Platba se **spáruje sama**, když sedí variabilní symbol i částka (příchozí s vydanou fakturou,
    odchozí s potvrzeným přijatým dokladem).

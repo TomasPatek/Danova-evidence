@@ -14,7 +14,7 @@ deníku.
 
 ## Postup
 
-1. Otevřete *Doklady* a v části *Nahrát doklady* vyberte jeden nebo více souborů.
+1. Otevřete *Výdaje* a v části *Nahrát doklady* vyberte jeden nebo více souborů.
    Klikněte na *Nahrát a přečíst*.
 2. Aplikace doklad přečte, a to v tomto pořadí:
    1. ISDOC (samostatný soubor nebo příloha uvnitř PDF): údaje se převezmou přesně.

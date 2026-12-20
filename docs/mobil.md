@@ -15,10 +15,10 @@ a na místě realizace zakládat zakázky a přidávat k nim fotky.
 1. V Safari otevřete adresu aplikace a přihlaste se.
 2. Klepněte na *Sdílet* (čtvereček se šipkou) → *Přidat na plochu* → *Přidat*.
 3. Aplikace se od teď otevírá z ikony *Evidence* přes celou obrazovku.
-4. Účtenku vyfotíte na *Přehledu* nebo v *Dokladech* tlačítkem *Vyfotit účtenku*; obojí rovnou
+4. Účtenku vyfotíte na *Přehledu* nebo ve *Výdajích* tlačítkem *Vyfotit účtenku*; obojí rovnou
    otevře fotoaparát. Po vyfocení se sama nahraje, přečte (QR kód, u fotky bez QR rozpoznání
    textu) a otevře se ke kontrole. Když ji aplikace odmítne (např. formát HEIC nebo uzamčený
-   rok), otevřou se *Doklady* s důvodem nahoře.
+   rok), otevřou se *Výdaje* s důvodem nahoře.
 5. Seznamy faktur, dokladů a peněžního deníku jsou na telefonu karty: číslo a stav nahoře,
    částka vpravo dole. Zápis v deníku smažete odkazem *Smazat* na jeho kartě.
 6. Novou zakázku založíte na *Přehledu* tlačítkem *Nová zakázka*. Vyberte zákazníka, vyplňte

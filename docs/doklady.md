@@ -74,6 +74,9 @@ otisk se jim spočítá ze souboru, jen když má nový soubor stejnou velikost.
 Vaše vlastní faktura vystavená jinde (v Air Bank) se ve frontě označí jako *vaše faktura*
 a místo potvrzení výdaje ji převezmete do vydaných faktur (viz [Fakturace](fakturace.md#3c-faktury-vystavené-v-air-bank)).
 
+Vaše vlastní účtenka z MOJE eet (s vaším IČO) se ve *Výdajích* nezařadí: aplikace ji pozná,
+pošle ji do *Příjmy → Účtenky EET* a vypíše odkaz na ni (viz [Účtenky EET](eet.md)).
+
 Po potvrzení si aplikace zapamatuje pro dodavatele kategorii, popis a způsob úhrady
 (soubor `sablony-dodavatelu.json`). Další doklad od něj už bude předvyplněný.
 

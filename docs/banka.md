@@ -25,13 +25,18 @@ peněžního deníku s kódem transakce jako číslem dokladu.
    - **notifikace banky** → bankovní pohyb v *Bance*, přesun do složky *Zpracováno*.
      Aplikace ověří elektronický podpis banky (DKIM). Zpráva, která se za banku jen vydává,
      se nezpracuje a zůstane ve schránce jako neznámý e-mail,
-   - **zpráva s PDF, fotkou nebo ISDOC** → doklad ve *Výdaje → Ke kontrole*, přesun do *Zpracováno*,
+   - **zpráva s PDF, fotkou nebo ISDOC** → doklad ve *Výdaje → Ke kontrole*, přesun do *Zpracováno*;
+     vaše účtenka z MOJE eet jde do *Příjmy → Účtenky EET* a účtenka, která už v evidenci je,
+     se přeskočí (viz [Účtenky EET](eet.md)),
    - **ostatní** zůstanou ve schránce k ručnímu posouzení (aplikace je čte jen jednou).
 3. Platba se **spáruje sama**, když sedí variabilní symbol i částka (příchozí s vydanou fakturou,
-   odchozí s potvrzeným přijatým dokladem).
+   odchozí s potvrzeným přijatým dokladem). Příchozí platba za účtenku EET placenou QR kódem
+   nebo kartou (bez VS) se spáruje sama jen tehdy, když je účtenka se stejnou částkou
+   (nejvýš 7 dní po účtence) jediným návrhem a žádná faktura nesedí.
 4. Ostatní pohyby čekají v *Bance* v části *Ke spárování*:
    - **Návrhy:** stejný VS s jinou částkou (částečná úhrada, přeplatek), shodná částka,
-     u odchozí platby shodný účet dodavatele, u platby kartou doklad už zaplacený kartou.
+     u odchozí platby shodný účet dodavatele, u platby kartou doklad už zaplacený kartou,
+     u příchozí platby účtenka EET, která čeká na platbu QR kódem nebo kartou.
      Vyberte správný a klikněte na *Spárovat*.
    - **Zapsat jinak:** pohyb bez dokladu (pojistné, poplatek, úrok) zapíšete do deníku
      s kategorií, vklad hotovosti nebo výběr do pokladny jako převod. Kdyby vklad hotovosti

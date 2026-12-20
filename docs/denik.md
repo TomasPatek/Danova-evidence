@@ -51,8 +51,11 @@ tiskopis Baloušek ET 328 (sloupce 1–23), takže součty můžete porovnat s p
   Když číslo nesedí s papírovým dokladem, opravíte ho odkazem *Opravit číslo* u zápisu
   v deníku nebo u uhrazené faktury (stačí napsat pořadové číslo, např. `3`). Další doklady
   pak navážou na nejvyšší použité číslo. Stejné číslo nesmí mít dva zápisy.
+- **Tržba z účtenky EET v hotovosti:** číslo účtenky z MOJE eet (`EJ100200_00001/2027`)
+  místo PPD; řadu PPD neovlivní a opravit ho nejde. Viz [Účtenky EET](eet.md).
 
-Vazba na fakturu nebo přijatý doklad zůstává ve sloupci `doklad_id` i s kódem transakce.
+Vazba na fakturu, přijatý doklad nebo účtenku EET zůstává ve sloupci `doklad_id` i s kódem
+transakce. Číslo dokladu v deníku odkazuje na fakturu, doklad nebo účtenku.
 
 | Sloupce | Význam | Základ daně |
 | --- | --- | --- |

@@ -4,6 +4,8 @@
 
 Návod popisuje každodenní práci s fakturami: založení odběratele (i přes ARES), zakázky
 s fotkami a přehledem plateb, vystavení a oprava faktury s QR platbou, odeslání e-mailem, označení úhrady a storno.
+Tržby z účtenek vystavených v MOJE eet popisuje samostatný návod [Účtenky EET](eet.md);
+v *Příjmech* jsou pod fakturami.
 
 ![Detail faktury](img/faktura-detail.png)
 
@@ -43,8 +45,12 @@ zálohou zůstane rozpracovaná a na *Přehledu* se počítá mezi *Rozběhnuté
 zakázky odeberete nebo ji stornujete, zakázka se vrátí na svůj stav práce. Filtr *rozpracováno*
 v seznamu zakázek ukáže i rozpracované zakázky, které už fakturu mají.
 
-Dokončená zakázka bez faktury se zobrazí na *Přehledu* jako upozornění. Upozornění dostanete
+Dokončená zakázka bez faktury se zobrazí na *Přehledu* jako upozornění (ne když ji zákazník
+zaplatil na místě účtenkou EET). Upozornění dostanete
 i u materiálu nakoupeného na zakázku až po její poslední faktuře.
+
+Tržby z účtenek EET přiřazených k zakázce (které nejsou úhradou faktury) ukazuje detail
+zakázky v části *Hospodaření* jako *Tržby z účtenek EET* a započítává je do rozdílu.
 
 ### 2a. Přidejte fotky k zakázce
 
@@ -68,8 +74,8 @@ se zapíše do `audit.csv`.
 
 ### 2b. Zkontrolujte platby zakázky
 
-V detailu zakázky je část *Platby*. Ukazuje všechny úhrady faktur a přijatých dokladů zakázky
-z peněžního deníku: částku, datum, číslo zápisu v deníku (odkaz vede přímo na zápis), hotovost
+V detailu zakázky je část *Platby*. Ukazuje všechny úhrady faktur, účtenek EET a přijatých
+dokladů zakázky z peněžního deníku: částku, datum, číslo zápisu v deníku (odkaz vede přímo na zápis), hotovost
 nebo banku, doklad a protistranu. Každá částečná úhrada je na vlastním řádku. Pod seznamem je
 součet *Přijato* (úhrady faktur) a *Zaplaceno* (úhrady přijatých dokladů).
 
@@ -171,6 +177,8 @@ Když odesílání e-mailů není nastavené, odkáže na toto tlačítko i str�
    včetně plateb spárovaných z banky; aplikace se předtím zeptá a uvede zaplacenou částku).
    Jednu platbu z banky zrušíte v *Bance* tlačítkem *Zrušit spárování*.
    Odkaz *V deníku* u úhrady otevře měsíc v peněžním deníku a zvýrazní zápis úhrady.
+   Platí-li zákazník fakturu na místě a vystavíte mu účtenku v MOJE eet, zapište úhradu
+   přes účtenku (viz [Účtenky EET](eet.md)); číslo dokladu v deníku je pak číslo účtenky.
 5. Úhrada s datem před začátkem evidence se do deníku nezapisuje, faktura je jen uhrazená;
    detail to u ní uvede.
 

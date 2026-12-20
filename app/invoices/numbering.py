@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterable
 
 from app.config import INVOICE_NUMBER_FORMATS
+from app.storage.store import valid_year
 
 
 class NumberingError(ValueError):
@@ -32,9 +33,11 @@ def format_number(year: int, seq: int, fmt: str) -> str:
 
 def parse_number(number: str, fmt: str) -> tuple[int, int]:
     width = _seq_width(fmt)
-    if not re.fullmatch(rf"\d{{{4 + width}}}", number):
+    if not re.fullmatch(rf"[0-9]{{{4 + width}}}", number):
         raise NumberingError(f"číslo faktury {number!r} neodpovídá formátu {fmt}")
     year, seq = int(number[:4]), int(number[4:])
+    if not valid_year(year):
+        raise NumberingError(f"číslo faktury {number!r} má nesmyslný rok {year}")
     if seq == 0:
         raise NumberingError(f"číslo faktury {number!r} má nulové pořadí")
     return year, seq

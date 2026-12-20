@@ -120,6 +120,8 @@ footer .register { font-size: 6.6pt; }
 <div class="pay">
   {% if qr_uri %}
   <div class="qr"><img src="{{ qr_uri }}" alt="QR platba">QR Platba</div>
+  {% elif qr_note %}
+  <div class="qr">{{ qr_note }}</div>
   {% endif %}
   <div class="notes">
     <p><strong>{{ firma.fakturace.text_dph }}</strong></p>

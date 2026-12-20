@@ -21,6 +21,7 @@ from app.mail.fetch import MailProcessor
 from app.mail.imap import imap_configured
 from app.mail.scheduler import fetch_now
 from app.tax.categories import EXPENSE_COLUMNS, INCOME_COLUMNS
+from app.web.forms import MAX_UPLOAD_FILES, over_file_limit
 from app.web.security import verify_csrf
 from app.web.templating import render
 
@@ -132,9 +133,9 @@ async def bank_upload(request: Request) -> Response:
     form = await request.form()
     files = [f for f in form.getlist("soubory") if isinstance(f, UploadFile) and f.filename]
     book = _book(request)
-    errors: list[str] = []
+    errors = over_file_limit([f.filename or "soubor" for f in files])
     imported = matched = balances = 0
-    for f in files[:50]:
+    for f in files[:MAX_UPLOAD_FILES]:
         data = await f.read(1024 * 1024 + 1)
         name = (f.filename or "soubor")[:80]
         msg = email.message_from_bytes(data, policy=policy.default)

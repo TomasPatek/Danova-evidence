@@ -43,7 +43,8 @@ peněžního deníku s kódem transakce jako číslem dokladu.
    v deníku nebo zrušíte úhradu faktury či dokladu, spárovaný pohyb se vrátí mezi nespárované.
 
 Notifikace uložené jako `.eml` můžete nahrát i ručně v *Bance → Nahrát notifikace ručně*,
-třeba za dobu před nastavením pošty. Stejná transakce se nikdy neuloží dvakrát. U ručně
+třeba za dobu před nastavením pošty, najednou nejvýš 50 souborů (ty navíc aplikace vypíše
+jménem a nenahraje). Stejná transakce se nikdy neuloží dvakrát. U ručně
 nahraných souborů se podpis banky neověřuje, nahrávejte jen notifikace, které znáte.
 
 ## Jak ověřit, že to funguje

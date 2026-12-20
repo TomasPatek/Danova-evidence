@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 
-from app.money import ZERO, sum_money
+from app.money import ZERO, max_amount_message, over_max, sum_money
 from app.storage import CsvTable, Record, Storage
 from app.storage.csvformat import Column, ColumnKind, TableSchema
 from app.tax.depreciation import (
@@ -78,7 +78,7 @@ class AssetDraft:
 
 
 def interrupted_years(asset: Record) -> set[int]:
-    return {int(y) for y in re.findall(r"\d{4}", asset.get("preruseno") or "")}
+    return {int(y) for y in re.findall(r"[0-9]{4}", asset.get("preruseno") or "")}
 
 
 def asset_schedule(asset: Record) -> list[YearRow]:
@@ -165,6 +165,10 @@ class AssetBook:
         errors = []
         if not d.nazev.strip():
             errors.append("Vyplňte název majetku.")
+        if over_max(d.vstupni_cena):
+            errors.append(max_amount_message("Vstupní cena"))
+        if d.doklad_id.strip() and not self._document_exists(d.doklad_id.strip()):
+            errors.append(f"Doklad {d.doklad_id.strip()} v přijatých dokladech není.")
         if d.vstupni_cena <= THRESHOLD:
             errors.append(
                 "Evidují se jen věci se vstupní cenou nad 80 000 Kč; levnější jsou výdaj."
@@ -185,6 +189,14 @@ class AssetBook:
             "poznamka": d.poznamka.strip(),
         }
 
+    def _document_exists(self, doc_id: str) -> bool:
+        from app.received import DOKLADY_SCHEMA, year_of  # the received docs import far more
+
+        year = year_of(doc_id)
+        if year is None or not (self.storage.data_dir / str(year) / DOKLADY_SCHEMA.name).exists():
+            return False
+        return self.storage.table(DOKLADY_SCHEMA, year).get(doc_id) is not None
+
     def add(self, d: AssetDraft) -> Record:
         values = self._values(d)
         self._guard(
@@ -192,7 +204,8 @@ class AssetBook:
         )
 
         def factory(rows: list[Record]) -> Record:
-            seq = max((int(r["id"][1:]) for r in rows if r["id"][1:].isdigit()), default=0) + 1
+            numbers = [r["id"][1:] for r in rows]
+            seq = max((int(n) for n in numbers if n.isascii() and n.isdigit()), default=0) + 1
             return {
                 "id": f"M{seq:04d}",
                 "datum_vyrazeni": None,

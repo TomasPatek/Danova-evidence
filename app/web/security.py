@@ -10,6 +10,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import RedirectResponse, Response
 
 from app.auth import new_token, tokens_equal
+from app.config import ConfigError, FirmaConfig
 
 SESSION_USER = "user"
 SESSION_CSRF = "csrf"
@@ -19,6 +20,9 @@ CSRF_HEADER = "x-csrf-token"
 PUBLIC_PATHS = frozenset({"/prihlaseni", "/zdravi", "/favicon.ico"})
 PUBLIC_PREFIXES = ("/static/", "/branding/")
 SETUP_PATH = "/pruvodce/heslo"
+WIZARD_PREFIX = "/pruvodce"
+# Reachable while the wizard is unfinished (besides the wizard itself).
+WIZARD_OPEN_PATHS = frozenset({"/odhlaseni"})
 
 CSP = (
     "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -77,7 +81,31 @@ class AuthGateMiddleware(BaseHTTPMiddleware):
         if not is_logged_in(request):
             target = path + (f"?{request.url.query}" if request.url.query else "")
             return _redirect(request, f"/prihlaseni?next={quote(target)}")
+        in_wizard = path == WIZARD_PREFIX or path.startswith(WIZARD_PREFIX + "/")
+        if not in_wizard and path not in WIZARD_OPEN_PATHS and (step := unfinished_step(request)):
+            # Invoices issued without the company or the account would lack mandatory data.
+            return _redirect(request, step)
         return await call_next(request)
+
+
+def unfinished_step(request: Request) -> str | None:
+    """Wizard page to continue with, or None once the wizard has been completed."""
+    try:
+        cfg = FirmaConfig.load(request.app.state.settings.firma_path)
+    except ConfigError:
+        return None  # the page itself explains the broken configuration
+    if cfg.aplikace.pruvodce_dokoncen:
+        return None
+    return wizard_gap(cfg) or "/pruvodce/rada"
+
+
+def wizard_gap(cfg: FirmaConfig) -> str | None:
+    """First wizard step whose required data are missing (the company or the account)."""
+    if not (cfg.firma.nazev and cfg.firma.ico):
+        return "/pruvodce/firma"
+    if not cfg.banka.ucet:
+        return "/pruvodce/banka"
+    return None
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):

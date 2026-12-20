@@ -83,12 +83,12 @@ class Candidate:
 
 
 def _seq(movement_id: str) -> int:
-    m = re.match(r"^BP\d{4}-(\d+)$", movement_id)
+    m = re.match(r"^BP[0-9]{4}-([0-9]+)$", movement_id)
     return int(m.group(1)) if m else 0
 
 
 def year_of(movement_id: str) -> int | None:
-    m = re.match(r"^BP(\d{4})-\d+$", movement_id)
+    m = re.match(r"^BP([0-9]{4})-[0-9]+$", movement_id)
     return int(m.group(1)) if m else None
 
 
@@ -116,7 +116,7 @@ class BankBook:
                 int(p.name)
                 for p in data.iterdir()
                 if p.is_dir()
-                and re.fullmatch(r"\d{4}", p.name)
+                and re.fullmatch(r"[0-9]{4}", p.name)
                 and (p / BANKA_SCHEMA.name).exists()
             ),
             reverse=True,

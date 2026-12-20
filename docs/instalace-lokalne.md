@@ -76,6 +76,8 @@ Hodí se pro vyzkoušení nebo když nemáte domácí server. Aplikace běží, 
    Hledejte řádek `První spuštění: kód pro nastavení hesla je ...`.
 
 7. Otevřete v prohlížeči <http://localhost:8000>, zadejte kód a projděte průvodce.
+   Dokud průvodce nedokončíte, ostatní stránky vás vrátí na krok, ve kterém chybí údaje
+   (firma nebo bankovní účet). Bez nich by faktury neměly povinné náležitosti.
 
 ## Jak ověřit, že to funguje
 
@@ -90,6 +92,10 @@ Adresa <http://localhost:8000/zdravi> zobrazí `{"stav":"ok"}`.
 - **`docker: command not found` nebo `Cannot connect to the Docker daemon`:** Docker Desktop
   neběží. Spusťte ho a počkejte, než se načte.
 - **Port 8000 je obsazený:** v `.env` změňte `APP_PORT=8001` a otevřete `http://localhost:8001`.
+- **„Příliš mnoho pokusů se špatným kódem“:** po 10 špatných kódech pro první spuštění
+  aplikace další pokusy na 15 minut odmítne. Počkejte a opište kód z logu znovu
+  (rozlišuje velká písmena), případně restartujte aplikaci (`docker compose restart app`);
+  restart vygeneruje nový kód, pokud ho nemáte pevně v `SETUP_TOKEN`.
 - **Přihlášení se „neudrží“:** v `.env` je `COOKIE_SECURE=true`. Nastavte `false` a spusťte
   `docker compose up -d` znovu.
 - **Windows: soubor se uložil jako `.env.txt`:** v Průzkumníku zapněte zobrazení přípon

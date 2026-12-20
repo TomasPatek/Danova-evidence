@@ -17,11 +17,11 @@ from app.banks.ucet import AccountError, parse_cz_account
 from app.config import INVOICE_NUMBER_FORMATS, Firma, FirmaConfig
 from app.invoices.service import InvoiceService
 from app.journal import Journal
-from app.money import ZERO, format_csv_amount, parse_user_amount
+from app.money import ZERO, amount_error, format_csv_amount, parse_user_amount
 from app.web.branding import MAX_LOGO_BYTES, BrandingError, current_colors, save_logo, write_theme
 from app.web.forms import parse_date
 from app.web.routes_auth import log_in
-from app.web.security import verify_csrf
+from app.web.security import verify_csrf, wizard_gap
 from app.web.templating import render
 
 log = logging.getLogger(__name__)
@@ -37,8 +37,12 @@ STEPS = (
     ("rada", "Číselná řada"),
 )
 
+# The setup code is one for the whole app, so failed attempts are counted together.
+SETUP_CLIENT = "setup"
+SETUP_MAX_ATTEMPTS = 10
+
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_PSC_RE = re.compile(r"^\d{3} ?\d{2}$")
+_PSC_RE = re.compile(r"^[0-9]{3} ?[0-9]{2}$")
 
 
 def _load(request: Request) -> FirmaConfig:
@@ -87,8 +91,19 @@ def password_set(
     passwords = request.app.state.passwords
     if passwords.is_set():
         return RedirectResponse("/pruvodce", status_code=303)
+    throttle = request.app.state.setup_throttle
+    if throttle.is_blocked(SETUP_CLIENT):
+        log.warning("Setup code blocked by throttling")
+        return _page(
+            request,
+            "heslo",
+            status_code=429,
+            errors=["Příliš mnoho pokusů se špatným kódem. Zkuste to znovu za 15 minut."],
+        )
     errors = []
     if not tokens_equal(kod.strip(), request.app.state.setup_token):
+        throttle.record_failure(SETUP_CLIENT)
+        log.warning("Wrong setup code entered")
         errors.append("Nesprávný kód pro první spuštění. Najdete ho ve výpisu (logu) kontejneru.")
     if len(heslo) < MIN_PASSWORD_LENGTH:
         errors.append(f"Heslo musí mít alespoň {MIN_PASSWORD_LENGTH} znaků.")
@@ -186,7 +201,7 @@ def company_save(
         errors.append("IČO nemá platný kontrolní součet.")
     else:
         f.ico = normalize_ico(f.ico)
-    if f.dic and not re.fullmatch(r"CZ\d{8,10}", f.dic):
+    if f.dic and not re.fullmatch(r"CZ[0-9]{8,10}", f.dic):
         errors.append("DIČ zadejte ve tvaru CZ12345678.")
     if not (f.ulice and f.mesto):
         errors.append("Vyplňte adresu.")
@@ -270,8 +285,8 @@ def evidence_save(
     for name, text in (("hotovosti", hotovost), ("účtu", banka)):
         try:
             amounts[name] = parse_user_amount(text or "0")
-        except ValueError:
-            errors.append(f"Počáteční stav {name} není platná částka.")
+        except ValueError as exc:
+            errors.append(amount_error(exc, f"Počáteční stav {name}", "není platná částka"))
     if amounts.get("hotovosti", ZERO) < ZERO:
         errors.append("Počáteční stav hotovosti nesmí být záporný.")
     if start and not date(2000, 1, 1) <= start <= date(date.today().year + 1, 12, 31):
@@ -395,22 +410,28 @@ def numbering_save(
         errors.append("Formát číselné řady nejde změnit, když už existují vystavené faktury.")
     if not text_dph.strip():
         errors.append("Vyplňte text o tom, že nejste plátce DPH.")
-    max_seq = 10 ** format_cisla.count("N") - 1
-    try:
-        start = int(pocatecni_cislo)
-        if not 1 <= start <= max_seq:
-            raise ValueError
-    except ValueError:
+    known_format = format_cisla in INVOICE_NUMBER_FORMATS
+    max_seq = 10 ** format_cisla.count("N") - 1 if known_format else 9999
+    text = pocatecni_cislo.strip()
+    start = int(text) if text.isascii() and text.isdigit() and len(text) <= 9 else 0
+    if not 1 <= start <= max_seq:
         errors.append(f"Počáteční číslo musí být celé číslo od 1 do {max_seq}.")
         start = 1
+    text = splatnost_dni.strip()
     try:
-        due = int(splatnost_dni)
+        if not (text.isascii() and text.isdigit() and len(text) <= 3):
+            raise ValueError
+        due = int(text)
         if not 0 <= due <= 365:
             raise ValueError
     except ValueError:
         errors.append("Splatnost zadejte jako počet dní (0–365).")
         due = 14
-    cfg.fakturace.format_cisla = format_cisla
+    if (gap := wizard_gap(cfg)) is not None:
+        step = "Firma" if gap.endswith("/firma") else "Bankovní účet"
+        errors.append(f"Průvodce nejde dokončit: nejdřív vyplňte krok {step}.")
+    if known_format:
+        cfg.fakturace.format_cisla = format_cisla
     cfg.fakturace.pocatecni_cislo = start
     cfg.fakturace.splatnost_dni = due
     cfg.fakturace.text_dph = text_dph.strip() or cfg.fakturace.text_dph

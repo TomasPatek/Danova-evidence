@@ -16,7 +16,7 @@ from app.storage.atomic import atomic_write_text
 
 INVOICE_NUMBER_FORMATS = ("RRRRNNNN", "RRRRNNN")
 
-_TIME_RE = re.compile(r"^(\d{1,2})(?::(\d{2}))?$")
+_TIME_RE = re.compile(r"^([0-9]{1,2})(?::([0-9]{2}))?$")
 
 
 class ConfigError(Exception):
@@ -232,7 +232,7 @@ _FIX_HINT = "Opravte ho v textovém editoru (popis v docs/konfigurace.md) a obno
 
 def _toml_message(path: Path, exc: tomllib.TOMLDecodeError) -> str:
     text = str(exc)
-    m = re.search(r"\s*\(at line (\d+), column (\d+)\)$", text)
+    m = re.search(r"\s*\(at line ([0-9]+), column ([0-9]+)\)$", text)
     where = ""
     if m:
         where = f" na řádku {m.group(1)}, sloupec {m.group(2)}"

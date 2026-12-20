@@ -34,6 +34,7 @@ from app.jobs import ZAKAZKY_SCHEMA
 from app.journal import Journal, PaymentMethod
 from app.mail.smtp import Attachment, MailError, build_message
 from app.money import (
+    amount_error,
     format_csv_amount,
     format_csv_decimal,
     parse_user_amount,
@@ -464,8 +465,8 @@ async def invoice_paid(request: Request, cislo: str) -> Response:
     if str(form.get("castka", "")).strip():
         try:
             amount = parse_user_amount(str(form.get("castka", "")))
-        except ValueError:
-            errors.append("Částka úhrady není platné číslo.")
+        except ValueError as exc:
+            errors.append(amount_error(exc, "Částka úhrady"))
     if when is not None and not errors:
         try:
             _service(request).mark_paid(

@@ -14,12 +14,15 @@ HALER = Decimal("0.01")
 ZERO = Decimal("0.00")
 ROUNDING = ROUND_HALF_UP
 
-_CSV_AMOUNT_RE = re.compile(r"^-?\d+(,\d{1,2})?$")
-_CSV_DECIMAL_RE = re.compile(r"^-?\d+(,\d+)?$")
-_USER_AMOUNT_RE = re.compile(r"^-?\d+([.,]\d+)?$")
+_CSV_AMOUNT_RE = re.compile(r"^-?[0-9]+(,[0-9]{1,2})?$")
+_CSV_DECIMAL_RE = re.compile(r"^-?[0-9]+(,[0-9]+)?$")
+_USER_AMOUNT_RE = re.compile(r"^-?[0-9]+([.,][0-9]+)?$")
 _NBSP = "\u00a0"  # no-break space between thousands and before the currency
 # Typed numbers are limited so that products and sums stay exact in the decimal context.
 MAX_USER_VALUE = Decimal("1000000000000")  # 10^12
+# Highest amount of one document, invoice line, payment or cash book row. Far above what
+# a sole trader invoices; anything higher is a typo (an extra zero or two).
+MAX_AMOUNT = Decimal("99999999.99")
 
 
 def _require_decimal(value: object) -> Decimal:
@@ -81,6 +84,9 @@ def parse_user_amount(text: str) -> Decimal:
     cleaned = text.strip().replace(" ", "").replace(_NBSP, "")
     if not _USER_AMOUNT_RE.match(cleaned):
         raise ValueError(f"neplatná částka: {text!r}")
+    if len(re.split(r"[.,]", cleaned + ".")[1]) > 2:
+        # "1 234,567" is a typo, not a price in tenths of haléř; never round it silently.
+        raise ValueError(f"částka má víc než dvě desetinná místa: {text!r}")
     try:
         value = round_money(Decimal(cleaned.replace(",", ".")))
     except InvalidOperation as exc:  # pragma: no cover - regex guards this
@@ -88,6 +94,24 @@ def parse_user_amount(text: str) -> Decimal:
     if abs(value) >= MAX_USER_VALUE:
         raise ValueError(f"částka je příliš velká: {text!r}")
     return value
+
+
+def amount_error(exc: ValueError, label: str = "Částka", invalid: str = "není platné číslo") -> str:
+    """Czech form message for an amount ``parse_user_amount`` refused."""
+    if "desetinná" in str(exc):
+        return f"{label} může mít nejvýš dvě desetinná místa (haléře)."
+    if "velká" in str(exc):
+        return f"{label} je příliš velká."
+    return f"{label} {invalid}."
+
+
+def over_max(value: Decimal) -> bool:
+    """True for an amount above ``MAX_AMOUNT`` (in either direction)."""
+    return abs(_require_decimal(value)) > MAX_AMOUNT
+
+
+def max_amount_message(label: str) -> str:
+    return f"{label} je vyšší než nejvyšší povolená částka {format_display_amount(MAX_AMOUNT)}."
 
 
 def parse_user_decimal(text: str) -> Decimal:

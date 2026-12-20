@@ -21,7 +21,7 @@ from app.journal import (
     PaymentMethod,
     attachment_kind,
 )
-from app.money import parse_user_amount
+from app.money import amount_error, parse_user_amount
 from app.tax.categories import EXPENSE_COLUMNS, INCOME_COLUMNS, category
 from app.web.forms import parse_date, parse_year, read_upload, safe_return_path
 from app.web.security import verify_csrf
@@ -170,8 +170,8 @@ async def entry_create(request: Request) -> Response:
     when = parse_date(v["datum"], "datum úhrady", errors)
     try:
         amount = parse_user_amount(v["castka"])
-    except ValueError:
-        errors.append("Částka není platné číslo.")
+    except ValueError as exc:
+        errors.append(amount_error(exc))
         amount = None
     try:
         column = int(v["kategorie"])
@@ -249,8 +249,8 @@ async def transfer_create(request: Request) -> Response:
     when = parse_date(v["datum"], "datum", errors)
     try:
         amount = parse_user_amount(v["castka"])
-    except ValueError:
-        errors.append("Částka není platné číslo.")
+    except ValueError as exc:
+        errors.append(amount_error(exc))
         amount = None
     if when and when > date.today():
         errors.append("Datum nesmí být v budoucnosti.")

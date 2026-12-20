@@ -35,7 +35,7 @@ ZAKAZKY_SCHEMA = TableSchema(
     ),
 )
 
-_JOB_ID_RE = re.compile(r"^Z(\d{4})-(\d{3,})$")
+_JOB_ID_RE = re.compile(r"^Z([0-9]{4})-([0-9]{3,})$")
 
 
 def new_job_id(records: list[Record], year: int) -> str:

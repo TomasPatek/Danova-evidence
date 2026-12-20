@@ -24,7 +24,8 @@ vystavení a oprava faktury s QR platbou, odeslání e-mailem, označení úhrad
 4. Klikněte na *Uložit kontakt*, nebo rovnou *Uložit a založit zakázku* či *Uložit a vystavit fakturu*.
 
 Uložený kontakt funguje i bez internetu. Údaje z ARES aktualizujete tlačítkem
-*Aktualizovat z ARES* v detailu kontaktu.
+*Aktualizovat z ARES* v detailu kontaktu. Dva kontakty se stejným IČO aplikace nedovolí
+uložit ani při úpravě kontaktu; nabídne odkaz na ten, který už máte.
 
 ### 2. Založte zakázku (nepovinné)
 
@@ -142,7 +143,13 @@ v Air Bank a převezměte znovu (původní nejdřív stornujte).
   Použijte datum stejné nebo pozdější než u poslední faktury.
 - **Odeslat e-mailem ukazuje jen upozornění:** v `.env` chybí `SMTP_HOST` nebo `SMTP_USER`.
   Postup je v [konfiguraci](konfigurace.md#příklad-pošta-u-wedos).
-- **QR kód na faktuře chybí:** v nastavení chybí bankovní účet (IBAN), nebo je faktura stornovaná.
+- **QR kód na faktuře chybí:** v nastavení chybí bankovní účet (IBAN), faktura je stornovaná
+  nebo uhrazená, nebo je částka k úhradě vyšší než 9 999 999,99 Kč. To je nejvyšší částka,
+  kterou standard QR Platba dovoluje. V detailu faktury i v PDF je pak místo QR kódu
+  vysvětlení a odběratel zaplatí převodem podle čísla účtu a variabilního symbolu.
+- **„… je vyšší než nejvyšší povolená částka 99 999 999,99 Kč“:** cena položky nebo celá
+  faktura má o nulu (nebo víc) navíc. Částky nad tuto mez aplikace bere jako překlep.
+  Částky s více než dvěma desetinnými místy (`1 234,567`) také odmítne, nezaokrouhlí je.
 - **Fakturu jsem vystavil omylem:** stornujte ji. Smazat ji nejde, řada čísel musí zůstat bez děr.
 - **U faktury chybí tlačítko Upravit:** faktura je uhrazená nebo stornovaná. U uhrazené nejdřív
   použijte *Zrušit úhradu*. Jen zakázku změníte i bez toho (krok 3b).

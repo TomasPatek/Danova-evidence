@@ -65,6 +65,7 @@ def render_html(view: InvoiceView, branding_dir: Path) -> str:
         theme_css=theme_path(branding_dir).read_text(encoding="utf-8"),
         logo_uri=logo_uri,
         qr_uri=qr_uri,
+        qr_note=view.qr_note,
     )
 
 

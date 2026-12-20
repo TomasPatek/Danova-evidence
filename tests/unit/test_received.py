@@ -13,7 +13,7 @@ from app.contacts import KONTAKTY_SCHEMA
 from app.ingest.files import UploadError
 from app.jobs import ZAKAZKY_SCHEMA
 from app.journal import Journal, PaymentMethod
-from app.received import Confirmation, ReceivedDocs, ReceivedError
+from app.received import Confirmation, ReceivedDocs, ReceivedError, entry_text
 from app.storage import LockedYearError, Storage
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "doklady"
@@ -326,7 +326,7 @@ def test_manual_link_removes_double_expense_and_unlink_returns_to_queue(
     [
         {"vs": "999"},
         {"ucet": "2000145399/0800"},
-        {"datum_vystaveni": date(2027, 6, 1)},
+        {"datum_vystaveni": date(2027, 6, 1), "datum_splatnosti": date(2027, 6, 15)},
     ],
 )
 def test_not_linked_without_same_account_vs_and_close_date(
@@ -429,3 +429,64 @@ def test_paying_twice_at_once_writes_one_expense(
         t.join()
     assert results.count("ok") == 1
     assert len(Journal(storage, firma).for_document(doc["id"])) == 1
+
+
+def test_renamed_supplier_keeps_its_contact(docs: ReceivedDocs, storage: Storage) -> None:
+    contacts = storage.table(KONTAKTY_SCHEMA)
+    doc = docs.confirm(None, confirmation(dodavatel_ico="", dodavatel_nazev="Spotřebiče Pokus"))
+    before = contacts.all()
+    renamed = docs.confirm(
+        doc["id"], confirmation(dodavatel_ico="", dodavatel_nazev="Spotřebiče Pokus s.r.o.")
+    )
+    assert renamed["kontakt_id"] == doc["kontakt_id"]
+    assert renamed["dodavatel_nazev"] == "Spotřebiče Pokus s.r.o."
+    assert contacts.all() == before  # no new contact, the old one is not renamed either
+
+
+def test_other_ico_moves_the_document_to_that_supplier(
+    docs: ReceivedDocs, storage: Storage
+) -> None:
+    doc = docs.confirm(None, confirmation())
+    moved = docs.confirm(doc["id"], confirmation(dodavatel_ico="00006947", dodavatel_nazev="MF"))
+    assert moved["kontakt_id"] != doc["kontakt_id"]
+    assert storage.table(KONTAKTY_SCHEMA).get(moved["kontakt_id"])["ico"] == "00006947"  # type: ignore[index]
+
+
+@pytest.mark.parametrize(
+    ("kw", "message"),
+    [
+        ({"datum_splatnosti": date(2027, 1, 4)}, "splatnosti nesmí být dřív"),
+        ({"vs": "12A"}, "jen číslice"),
+        ({"vs": "12345678901"}, "nejvýš 10"),
+        ({"vs": "٢٠٢٧"}, "jen číslice"),
+        ({"ucet": "123/45"}, "Účet dodavatele"),
+        ({"ucet": "2000145398/0800"}, "Účet dodavatele"),  # wrong checksum
+        ({"ucet": "CZ00 0800 0000 1920 0014 5399"}, "Účet dodavatele"),
+        ({"castka": D("100000000.00")}, "nejvyšší povolená částka"),
+    ],
+)
+def test_confirmation_validation(docs: ReceivedDocs, kw: dict[str, object], message: str) -> None:
+    with pytest.raises(ReceivedError, match=message):
+        docs.confirm(None, confirmation(**kw))
+
+
+def test_foreign_iban_and_czech_account_are_accepted(docs: ReceivedDocs) -> None:
+    docs.confirm(None, confirmation(ucet="DE89 3704 0044 0532 0130 00"))
+    docs.confirm(None, confirmation(ucet="CZ65 0800 0000 1920 0014 5399", vs=""))
+
+
+@pytest.mark.parametrize(
+    ("popis", "supplier", "expected"),
+    [
+        (
+            "Nákup – Spotřebiče Pokus s.r.o.",
+            "Spotřebiče Pokus s.r.o.",
+            "Nákup – Spotřebiče Pokus s.r.o.",
+        ),
+        ("Topné těleso", "Díly Vzor s.r.o.", "Topné těleso – Díly Vzor s.r.o."),
+        ("", "Díly Vzor s.r.o.", "Nákup – Díly Vzor s.r.o."),
+        ("Benzín", "", "Benzín"),
+    ],
+)
+def test_entry_text_names_the_supplier_once(popis: str, supplier: str, expected: str) -> None:
+    assert entry_text(popis, supplier) == expected

@@ -45,6 +45,8 @@ Odpisy se zaokrouhlují na celé koruny nahoru. Pravidla odpisování ověřte s
 ### Uzamčení roku
 
 1. Po podání přiznání otevřete *Nastavení → Uzamčení roku*, zadejte rok a klikněte na *Uzamknout*.
+   Uzamknout jde jen rok, za který aplikace vede záznamy (od roku začátku evidence do
+   letoška, nebo rok, ve kterém už nějaké záznamy jsou), nikdy rok budoucí.
 2. V uzamčeném roce nejde nic zapsat ani změnit: deník, banka, vystavení a úpravy faktur
    a dokladů. Faktury a doklady z uzamčeného roku jde dál označit jako uhrazené (úhrada se
    zapíše do deníku nového roku).
@@ -61,6 +63,11 @@ Odpisy se zaokrouhlují na celé koruny nahoru. Pravidla odpisování ověřte s
 ## Časté problémy
 
 - **V přehledu chybí příjmy a výdaje:** není nastavený začátek peněžního deníku.
+- **„Uzamknout jde jen rok, za který aplikace vede záznamy“:** zadaný rok je před začátkem
+  evidence, v budoucnosti, nebo v něm nic není. Zkontrolujte číslo roku.
+- **„Doklad … v přijatých dokladech není“:** v kartě majetku je číslo dokladu, který
+  neexistuje (např. `PD2026-999`). Opravte ho podle *Doklady*, nebo pole nechte prázdné.
+- **„Datum vyřazení nesmí být v budoucnosti“:** vyřazení zapište, až k němu dojde.
 - **„Evidují se jen věci nad 80 000 Kč“:** levnější majetek je přímo výdaj (provozní režie).
 - **Přehled je jen orientační:** minimální vyměřovací základy, slevy na dani a další úpravy
   základu daně v něm nejsou. Nenahrazuje přiznání ani daňového poradce.

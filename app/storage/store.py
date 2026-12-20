@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import Path
 
 from app.storage.atomic import atomic_write_text
@@ -10,7 +11,7 @@ from app.storage.audit import AuditAction, AuditLog
 from app.storage.csvformat import TableSchema
 from app.storage.table import CsvTable
 
-_YEAR_RE = re.compile(r"^\d{4}$")
+_YEAR_RE = re.compile(r"^[0-9]{4}$")
 # Years the app keeps records for; anything else is a typo or a crafted id.
 MIN_YEAR = 1900
 MAX_YEAR = 2100
@@ -92,6 +93,21 @@ class Storage:
             for p in self.data_dir.iterdir()
             if p.is_dir() and _YEAR_RE.match(p.name) and (p / LOCK_MARKER).exists()
         )
+
+    def lockable_years(self, start: date | None, today: date | None = None) -> list[int]:
+        """Years that may be locked: those with records, or from the start of the cash book.
+
+        Never a future year; anything else would only create an empty year folder.
+        """
+        this_year = (today or date.today()).year
+        years = {
+            int(p.name)
+            for p in (self.data_dir.iterdir() if self.data_dir.exists() else ())
+            if p.is_dir() and _YEAR_RE.match(p.name) and any(p.glob("*.csv"))
+        }
+        if start is not None:
+            years |= set(range(start.year, this_year + 1))
+        return sorted(y for y in years if valid_year(y) and y <= this_year)
 
     def set_locked(self, year: int, locked: bool) -> None:
         marker = self.data_dir / str(year) / LOCK_MARKER

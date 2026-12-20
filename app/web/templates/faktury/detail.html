@@ -53,6 +53,11 @@
     <h2>QR platba</h2>
     <img src="/faktury/{{ inv.cislo }}/qr.svg" alt="QR kód pro platbu faktury {{ inv.cislo }}" class="qr">
   </section>
+  {% elif view.qr_note %}
+  <section class="card qr-card">
+    <h2>QR platba</h2>
+    <p class="warn">{{ view.qr_note }} Na faktuře je místo QR kódu stejné upozornění; odběratel zaplatí převodem podle čísla účtu a variabilního symbolu.</p>
+  </section>
   {% endif %}
 </div>
 

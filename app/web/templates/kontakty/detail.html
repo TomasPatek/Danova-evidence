@@ -16,6 +16,7 @@
     <h2>Údaje</h2>
     <form method="post" action="/kontakty/{{ c.id }}">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+      <input type="hidden" name="id" value="{{ c.id }}">{# "Načíst z ARES" must not warn about this very contact #}
       {% for name, value in orig.items() %}<input type="hidden" name="puvodni_{{ name }}" value="{{ value }}">{% endfor %}
       {% with errors=None, info=None, warning=None %}{% include "kontakty/_pole.html" %}{% endwith %}
       <button type="submit" class="primary">Uložit změny</button>

@@ -37,6 +37,11 @@ class Attachment:
     subtype: str
 
 
+def _one_line(text: str) -> str:
+    """Header value on one line: a pasted subject may contain line breaks."""
+    return " ".join(text.split())
+
+
 def build_message(
     sender_name: str,
     sender_address: str,
@@ -46,9 +51,9 @@ def build_message(
     attachments: list[Attachment],
 ) -> EmailMessage:
     msg = EmailMessage()
-    msg["From"] = formataddr((sender_name, sender_address))
+    msg["From"] = formataddr((_one_line(sender_name), sender_address))
     msg["To"] = to
-    msg["Subject"] = subject
+    msg["Subject"] = _one_line(subject)
     msg["Message-ID"] = make_msgid(domain=sender_address.rpartition("@")[2] or None)
     msg.set_content(body)
     for a in attachments:

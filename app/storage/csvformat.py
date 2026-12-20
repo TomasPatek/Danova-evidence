@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
@@ -23,6 +24,9 @@ DELIMITER = ";"
 # apostrophe, removed again on read, so the encoding is lossless.
 _FORMULA_CHARS = frozenset("=+-@\t\r'")
 _ESCAPE = "'"
+# Control characters a form or a document can smuggle in (NUL breaks CSV readers).
+# Tab and line breaks stay: notes and addresses may span several lines.
+_CONTROL_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 class SchemaError(ValueError):
@@ -69,7 +73,13 @@ BOOL_TRUE = "ano"
 BOOL_FALSE = "ne"
 
 
+def clean_text(text: str) -> str:
+    """Text without control characters (except tab and line breaks)."""
+    return _CONTROL_RE.sub("", text)
+
+
 def encode_text(text: str) -> str:
+    text = clean_text(text)
     if text and text[0] in _FORMULA_CHARS:
         return _ESCAPE + text
     return text

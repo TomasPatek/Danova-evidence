@@ -10,8 +10,10 @@ from typing import Any
 from app.storage.atomic import atomic_write_text, file_lock
 from app.storage.audit import AuditAction, AuditLog
 from app.storage.csvformat import (
+    ColumnKind,
     SchemaError,
     TableSchema,
+    clean_text,
     decode_value,
     encode_value,
     parse_csv,
@@ -51,6 +53,7 @@ class CsvTable:
         self._stamp: _Stamp | None = None
         # Guards the in-memory cache; the file lock guards the file itself.
         self._mem_lock = threading.RLock()
+        self._text = {c.name: c.kind is ColumnKind.TEXT for c in schema.columns}
 
     # -- reading -----------------------------------------------------------
 
@@ -129,6 +132,13 @@ class CsvTable:
         if not record[self.schema.key]:
             raise SchemaError(f"{self.rel_name}: prázdný klíč {self.schema.key}")
 
+    def _clean(self, record: Record) -> Record:
+        """Strip control characters from text values before they are stored or cached."""
+        return {
+            k: clean_text(v) if isinstance(v, str) and self._text.get(k) else v
+            for k, v in record.items()
+        }
+
     def _encode(self, record: Record) -> dict[str, str]:
         return {c.name: encode_value(c, record[c.name]) for c in self.schema.columns}
 
@@ -159,7 +169,7 @@ class CsvTable:
         self._check("insert")
         with file_lock(self.path):
             records = self._fresh()
-            new = dict(record(records) if callable(record) else record)
+            new = self._clean(dict(record(records) if callable(record) else record))
             self._validate(new)
             encoded = self._encode(new)  # type-check before touching the file
             key = new[self.schema.key]
@@ -177,7 +187,7 @@ class CsvTable:
             records = self._fresh()
             i = self._index(records, key)
             old = records[i]
-            new = {**old, **changes}
+            new = {**old, **self._clean(changes)}
             self._validate(new)
             old_enc, new_enc = self._encode(old), self._encode(new)
             if old_enc == new_enc:

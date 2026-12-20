@@ -9,6 +9,12 @@
 {% include "_errors.html" %}
 {% if request.query_params.get("potvrzeno") %}<div class="alert alert-info" role="status">Doklad {{ request.query_params.get("potvrzeno") }} potvrzen. Další ve frontě:</div>{% endif %}
 {% if request.query_params.get("ulozeno") %}<div class="alert alert-info" role="status">Uloženo.</div>{% endif %}
+{% if duplicates and d.neni_duplicita and d.stav != "ke kontrole" %}<div class="alert alert-info" role="status">Potvrdili jste, že nejde o duplicitu dokladu {% for dup in duplicates %}<a href="/doklady/{{ dup.doc.id }}">{{ dup.doc.id }}</a>{{ ", " if not loop.last }}{% endfor %}.</div>
+{% elif duplicates %}<div class="alert alert-warning duplicate" role="alert">
+  <p><strong>Možná duplicita.</strong> Tento doklad už v evidenci nejspíš je:</p>
+  <ul>{% for dup in duplicates %}<li><a href="/doklady/{{ dup.doc.id }}">{{ dup.doc.id }}</a>{% if dup.doc.cislo_dodavatele %} (č. {{ dup.doc.cislo_dodavatele }}){% endif %}{% if dup.doc.dodavatel_nazev %}, {{ dup.doc.dodavatel_nazev }}{% endif %}{% if dup.doc.castka %}, {{ dup.doc.castka | czk }}{% endif %}, {{ dup.doc.stav }}: {{ dup.reason }}</li>{% endfor %}</ul>
+  <p>{% if d.stav == "ke kontrole" %}Je-li to stejný doklad, smažte ho tlačítkem <em>Smazat</em> dole. {% endif %}Je-li to jiný doklad (např. další účtenka se stejným číslem), zaškrtněte u tlačítka <em>Není duplicita</em>.</p>
+</div>{% endif %}
 {% if d.stav == "ke kontrole" and uncertain %}<div class="alert alert-warning" role="status">Zvýrazněná pole aplikace přečetla nejistě nebo je nenašla. Zkontrolujte je.</div>{% endif %}
 {% for h in hints %}<div class="alert alert-warning" role="status">{{ h }}</div>{% endfor %}
 {% if d.kategorie == 20 and d.id and d.stav != "ke kontrole" %}<div class="alert alert-info" role="status">Nákup majetku: <a href="/majetek/novy?doklad={{ d.id }}&amp;nazev={{ d.popis | urlencode }}&amp;cena={{ d.castka | amount_input }}{% if d.datum_vystaveni %}&amp;datum={{ d.datum_vystaveni.isoformat() }}{% endif %}">založte kartu majetku</a>, ať se odpisuje.</div>{% endif %}
@@ -108,6 +114,10 @@
       <label>Poznámka
         <input type="text" name="poznamka" value="{{ d.poznamka or '' }}">
       </label>
+      {% if duplicates %}
+      <label class="choice"><input type="checkbox" name="neni_duplicita" value="1" {{ 'checked' if d.neni_duplicita }}> Není duplicita (jde o jiný doklad než {% for dup in duplicates %}{{ dup.doc.id }}{{ ", " if not loop.last }}{% endfor %})</label>
+      {% endif %}
+      {% include "_pokladna_minus.html" %}
       <div class="actions">
         <button type="submit" class="primary">{% if manual is defined and manual %}Uložit doklad{% elif d.stav == "ke kontrole" %}Potvrdit{% else %}Uložit změny{% endif %}</button>
       </div>
@@ -119,11 +129,13 @@
     </form>
     {% elif d.navazuje_na %}
     {% elif d.stav == "potvrzen" %}
-    <form method="post" action="/doklady/{{ d.id }}/uhradit" class="inline-form">
+    {% set pv = pay_values if pay_values is defined else {} %}
+    <form method="post" action="/doklady/{{ d.id }}/uhradit" class="inline-form" id="uhrada">
       <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
-      <input type="date" name="datum_uhrady" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}" aria-label="Datum úhrady" required>
-      <select name="zpusob_uhrady" aria-label="Způsob úhrady">{% for m in methods %}<option value="{{ m.value }}" {{ 'selected' if d.zpusob_uhrady == m.value }}>{{ m.value }}</option>{% endfor %}</select>
-      <input type="text" name="kod_transakce" placeholder="Kód transakce" aria-label="Kód transakce" maxlength="40" autocomplete="off">
+      <input type="date" name="datum_uhrady" value="{{ pv.datum_uhrady or today.isoformat() }}" max="{{ today.isoformat() }}" aria-label="Datum úhrady" required>
+      <select name="zpusob_uhrady" aria-label="Způsob úhrady">{% for m in methods %}<option value="{{ m.value }}" {{ 'selected' if (pv.zpusob_uhrady or d.zpusob_uhrady) == m.value }}>{{ m.value }}</option>{% endfor %}</select>
+      <input type="text" name="kod_transakce" value="{{ pv.kod_transakce or '' }}" placeholder="Kód transakce" aria-label="Kód transakce" maxlength="40" autocomplete="off">
+      {% with cash_warning=pay_warning if pay_warning is defined else None %}{% include "_pokladna_minus.html" %}{% endwith %}
       <button type="submit">Označit jako zaplacený</button>
     </form>
     {% elif d.stav == "uhrazen" %}

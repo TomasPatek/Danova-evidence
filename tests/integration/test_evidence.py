@@ -127,14 +127,17 @@ def test_pay_later_and_undo(ready: TestClient) -> None:
     doc_id = location.rsplit("/", 1)[1]
     ready.post(location, data=confirm_data(ready))
     assert "Nezaplacené" in ready.get("/").text
-    resp = ready.post(
-        f"/doklady/{doc_id}/uhradit",
-        data={
-            "csrf_token": token(ready),
-            "datum_uhrady": TODAY.isoformat(),
-            "zpusob_uhrady": "hotovost",
-        },
-    )
+    pay = {
+        "csrf_token": token(ready),
+        "datum_uhrady": TODAY.isoformat(),
+        "zpusob_uhrady": "hotovost",
+    }
+    # 1 500 Kč in cash with 1 000 Kč in the cash desk: a warning first, nothing written.
+    resp = ready.post(f"/doklady/{doc_id}/uhradit", data=pay)
+    assert resp.status_code == 400
+    assert "byla v minusu o 500,00\xa0Kč" in resp.text and "Přesto uložit" in resp.text
+    assert "VPD" not in ready.get("/denik").text
+    resp = ready.post(f"/doklady/{doc_id}/uhradit", data={**pay, "pokladna_minus": "1"})
     assert resp.status_code == 303
     journal = ready.get("/denik").text
     assert f"VPD1/{TODAY:%y}" in journal
@@ -204,7 +207,9 @@ def test_job_counts_a_linked_document_once(ready: TestClient) -> None:
     paid["zpusob_uhrady"] = "karta"
     assert ready.post(f"/doklady/{first}", data=paid).status_code == 303
     second = upload(ready, "faktura-radky.pdf").rsplit("/", 1)[1]
-    resp = ready.post(f"/doklady/{second}", data=confirm_data(ready, castka="600", **supplier))
+    # The same file again: confirmed as not a duplicate, it joins the first payment.
+    data = confirm_data(ready, castka="600", neni_duplicita="1", **supplier)
+    resp = ready.post(f"/doklady/{second}", data=data)
     assert resp.status_code == 303, resp.text
     page = ready.get(f"/zakazky/{jid}").text
     assert "nezapočítává se" in page
@@ -478,7 +483,8 @@ def test_second_document_of_one_payment_is_linked(ready: TestClient) -> None:
     # The test company's own account is the one on the fixture, so it is not read:
     # typed in at confirmation, it links the document all the same.
     second = upload(ready, "faktura-radky.pdf").rsplit("/", 1)[1]
-    resp = ready.post(f"/doklady/{second}", data=confirm_data(ready, uhrazeno="1", **supplier))
+    data = confirm_data(ready, uhrazeno="1", neni_duplicita="1", **supplier)
+    resp = ready.post(f"/doklady/{second}", data=data)
     assert resp.status_code == 303, resp.text
     page = ready.get(f"/doklady/{second}").text
     assert "patří ke stejné platbě jako" in page and f'href="/doklady/{first}"' in page

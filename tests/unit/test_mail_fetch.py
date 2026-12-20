@@ -478,3 +478,15 @@ def test_imap_errors_become_mail_errors(tmp_path: Path, error: BaseException) ->
         list(box.messages())
     with pytest.raises(MailError, match=type(error).__name__):
         box.move("1", "Zpracováno")
+
+
+def test_same_attachment_twice_waits_as_duplicate(
+    processor: MailProcessor, storage: Storage, firma: FirmaConfig
+) -> None:
+    again = doc_mail().replace(b"<faktura-1@", b"<faktura-2@")
+    result = processor.run(FakeMailbox([doc_mail(), again]))
+    assert result.documents == 2
+    docs = ReceivedDocs(storage, firma)
+    first, second = sorted(docs.queue(), key=lambda d: d["id"])
+    assert [d.doc["id"] for d in docs.duplicates(second)] == [first["id"]]
+    assert second["navazuje_na"] == ""

@@ -14,6 +14,7 @@ follows the first document's payment state.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -122,6 +123,19 @@ DOKLADY_SCHEMA = TableSchema(
             ),
         ),
         Column("poznamka", description="Volná poznámka."),
+        Column(
+            "otisk",
+            description=(
+                "SHA-256 otisk souboru dokladu, podle kterého se pozná stejný soubor nahraný "
+                "znovu. U starších dokladů může být prázdný; aplikace ho pak spočítá ze "
+                "souboru, až ho potřebuje."
+            ),
+        ),
+        Column(
+            "neni_duplicita",
+            ColumnKind.BOOL,
+            "Uživatel potvrdil, že doklad není duplicitou dříve nahraného dokladu.",
+        ),
     ),
 )
 
@@ -167,6 +181,35 @@ class Confirmation:
     datum_uhrady: date | None
     poznamka: str = ""
     kod_transakce: str = ""
+    # The user ticked "Není duplicita" for a document that looks like an earlier one.
+    neni_duplicita: bool = False
+
+
+@dataclass
+class Duplicate:
+    """An earlier document the checked one may duplicate, and why."""
+
+    doc: Record
+    reason: str
+
+
+def file_hash(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _doc_number(text: object) -> str:
+    """Supplier's document number for comparing: ``FV-2027/1`` and ``fv 20271`` are equal."""
+    return re.sub(r"[\W_]+", "", str(text or "")).casefold()
+
+
+def _same_supplier(a: Record, b: Record) -> bool:
+    ico_a, ico_b = str(a.get("dodavatel_ico") or ""), str(b.get("dodavatel_ico") or "")
+    if ico_a and ico_b:
+        return ico_a.zfill(8) == ico_b.zfill(8)
+    if a.get("kontakt_id") and b.get("kontakt_id"):
+        return bool(a["kontakt_id"] == b["kontakt_id"])
+    name_a = str(a.get("dodavatel_nazev") or "").strip().casefold()
+    return bool(name_a) and name_a == str(b.get("dodavatel_nazev") or "").strip().casefold()
 
 
 # How far apart the issue dates of two documents of one payment may be; keeps a supplier
@@ -246,6 +289,58 @@ class ReceivedDocs:
     def for_job(self, job_id: str) -> list[Record]:
         return [d for d in self.all() if d["zakazka_id"] == job_id and d["stav"] != DocState.REVIEW]
 
+    # -- duplicates ----------------------------------------------------------------
+
+    def duplicates(self, doc: Record) -> list[Duplicate]:
+        """Earlier documents this one may duplicate: the same file, or the same supplier
+        and supplier's document number.
+
+        Only earlier ones (by number), so the original never warns about its copy.
+        Documents linked to the same payment are not reported: that is already decided.
+        Old records without a stored file hash are hashed on demand, and only when the
+        file size matches, so the check stays cheap.
+        """
+        doc_id = str(doc.get("id") or "")
+        own_path = self.file_path(doc) if doc.get("soubor") and doc_id else None
+        own_hash = str(doc.get("otisk") or "")
+        if not own_hash and own_path is not None:
+            own_hash = file_hash(own_path.read_bytes())
+        own_size = own_path.stat().st_size if own_path is not None else None
+        number = _doc_number(doc.get("cislo_dodavatele"))
+        own_invoice = doc.get("typ") == OWN_INVOICE_TYPE
+        order = (year_of(doc_id) or 0, _seq(doc_id)) if doc_id else None
+        out: list[Duplicate] = []
+        for d in self.all():
+            if d["id"] == doc_id or d["id"] == doc.get("navazuje_na"):
+                continue
+            if doc_id and d["navazuje_na"] == doc_id:
+                continue
+            if order is not None and (year_of(d["id"]) or 0, _seq(d["id"])) >= order:
+                continue
+            reasons = []
+            if own_hash and self._has_hash(d, own_hash, own_size):
+                reasons.append("stejný soubor")
+            if (
+                number
+                and not own_invoice
+                and d["typ"] != OWN_INVOICE_TYPE
+                and _doc_number(d["cislo_dodavatele"]) == number
+                and _same_supplier(doc, d)
+            ):
+                reasons.append("stejný dodavatel a číslo dokladu")
+            if reasons:
+                out.append(Duplicate(d, " a ".join(reasons)))
+        out.sort(key=lambda dup: (year_of(dup.doc["id"]) or 0, _seq(dup.doc["id"])))
+        return out
+
+    def _has_hash(self, doc: Record, wanted: str, size: int | None) -> bool:
+        if doc["otisk"]:
+            return bool(doc["otisk"] == wanted)
+        path = self.file_path(doc)
+        if path is None or size is None or path.stat().st_size != size:
+            return False
+        return file_hash(path.read_bytes()) == wanted
+
     # -- intake --------------------------------------------------------------------
 
     def _new_record(self, rows: list[Record], year: int, **values: Any) -> Record:
@@ -258,6 +353,7 @@ class ReceivedDocs:
             kategorie=None,
             mena="CZK",
             samostatny=False,
+            neni_duplicita=False,
         )
         record.update(values)
         # Numbers of discarded documents are not reused (the audit log remembers them).
@@ -290,10 +386,15 @@ class ReceivedDocs:
             rec["soubor"] = f"doklady/{rec['id']}.{kind.ext}"
             rec["zdroj"] = source.value
             rec["stav"] = DocState.REVIEW.value
+            rec["otisk"] = file_hash(data)
             return rec
 
         record = table.insert(factory)
         atomic_write_bytes(self.storage.data_dir / str(year) / record["soubor"], data)
+        if self.duplicates(record):
+            # The user decides in the queue (delete it, or confirm it is not a duplicate);
+            # it is never linked to the original's payment behind their back.
+            return record
         parent = self.payment_root(record)
         if parent is not None:
             record = self.link(record["id"], parent["id"])
@@ -377,6 +478,13 @@ class ReceivedDocs:
         errors = self._validate(c, today or date.today())
         if errors:
             raise ReceivedError("\n".join(errors))
+        duplicates = self._planned_duplicates(doc_id, c)
+        if duplicates and not c.neni_duplicita:
+            first = duplicates[0]
+            raise ReceivedError(
+                f"Doklad vypadá jako duplicita dokladu {first.doc['id']} ({first.reason}). "
+                "Pokud jde o jiný doklad, zaškrtněte „Není duplicita“; jinak ho smažte."
+            )
         target_year = (today or date.today()).year if doc_id is None else (year_of(doc_id) or 0)
         if self.storage.is_locked(target_year):
             raise LockedYearError(target_year)  # before a supplier contact is created
@@ -398,6 +506,7 @@ class ReceivedDocs:
             "zpusob_uhrady": c.zpusob_uhrady,
             "nejista_pole": "",
             "poznamka": c.poznamka.strip(),
+            "neni_duplicita": bool(duplicates) and c.neni_duplicita,
             "stav": DocState.CONFIRMED.value,
             "datum_uhrady": None,
         }
@@ -436,6 +545,21 @@ class ReceivedDocs:
             record = self.pay(record["id"], c.datum_uhrady, PaymentMethod(c.zpusob_uhrady), code)
         self._repair_bank(record, paired)
         return record
+
+    def _planned_duplicates(self, doc_id: str | None, c: Confirmation) -> list[Duplicate]:
+        """Duplicates of the document as it is about to be saved (values from the form)."""
+        current = self.require(doc_id) if doc_id is not None else {}
+        ico = c.dodavatel_ico.strip()
+        planned: Record = {
+            **current,
+            "typ": c.typ,
+            "dodavatel_ico": normalize_ico(ico) if ico and validate_ico(ico) else ico,
+            "dodavatel_nazev": c.dodavatel_nazev,
+            "cislo_dodavatele": c.cislo_dodavatele,
+            # The contact is resolved from IČO or name on saving; compare those instead.
+            "kontakt_id": "",
+        }
+        return self.duplicates(planned)
 
     def _repair_bank(self, doc: Record, paired: list[tuple[int, Record]]) -> None:
         """After an edit, point the bank movement back at the new cash book row.

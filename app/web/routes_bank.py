@@ -15,6 +15,7 @@ from starlette.responses import RedirectResponse, Response
 from app.banks import parser_for_email
 from app.banks.balance import BalanceError, Balances
 from app.banks.book import BankBook, BankError, MatchState
+from app.banks.model import Direction
 from app.config import FirmaConfig
 from app.jobs import ZAKAZKY_SCHEMA
 from app.mail.fetch import MailProcessor
@@ -91,7 +92,20 @@ async def _action(request: Request, movement_id: str, action: str) -> Response:
                 str(form.get("zakazka_id", "")),
             )
         elif action == "prevod":
-            book.book_transfer(movement_id, str(form.get("popis", "")).strip())
+            popis = str(form.get("popis", "")).strip()
+            m = book.get(movement_id)
+            if m["smer"] == Direction.IN and not form.get("pokladna_minus"):
+                # Cash deposited to the account leaves the cash desk.
+                short = book.journal.cash_shortfall(m["datum"], m["castka"])
+                if short is not None:
+                    return _page(
+                        request,
+                        status_code=400,
+                        cash_warning=short.message(),
+                        cash_movement=m,
+                        cash_popis=popis,
+                    )
+            book.book_transfer(movement_id, popis)
         elif action == "ignorovat":
             book.ignore(movement_id, str(form.get("duvod", "")))
         elif action == "zrusit":

@@ -6,6 +6,15 @@
   <div class="actions"><a class="button" href="/posta">Pošta</a></div>
 </div>
 {% include "_errors.html" %}
+{% if cash_warning is defined and cash_warning %}
+<form method="post" action="/banka/{{ cash_movement.id }}/prevod">
+  <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+  <input type="hidden" name="popis" value="{{ cash_popis }}">
+  <p>Vklad hotovosti z pokladny {{ cash_movement.castka | czk }} ({{ cash_movement.datum | cz_date }}) zatím není zapsaný.</p>
+  {% include "_pokladna_minus.html" %}
+  <a class="button" href="/banka#{{ cash_movement.id }}">Zpět bez zápisu</a>
+</form>
+{% endif %}
 {% if not journal_ready %}<div class="alert alert-warning" role="status">Začátek peněžního deníku není nastavený, spárované platby se do deníku nezapíšou. <a href="/pruvodce/evidence">Nastavit</a></div>{% endif %}
 <p class="muted">Pohyby na účtu {{ own_account or "(není nastavený)" }} z notifikací banky. Platba se stejným variabilním
 symbolem a částkou jako faktura nebo doklad se spáruje sama; ostatní potvrďte nebo zapište ručně.</p>

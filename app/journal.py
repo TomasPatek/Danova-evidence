@@ -18,7 +18,7 @@ from pathlib import Path
 from app.config import FirmaConfig
 from app.ingest.files import FileKind, UploadError, detect
 from app.jobs import ZAKAZKY_SCHEMA
-from app.money import ZERO, parse_csv_amount, round_money, sum_money
+from app.money import ZERO, format_display_amount, parse_csv_amount, round_money, sum_money
 from app.storage import Record, Storage
 from app.storage.atomic import atomic_write_bytes, file_lock
 from app.storage.csvformat import Column, ColumnKind, TableSchema
@@ -179,6 +179,21 @@ class EtReport:
     @property
     def profit(self) -> Decimal:
         return self.taxable_income - self.deductible_expenses
+
+
+@dataclass(frozen=True)
+class CashShortfall:
+    """The cash desk would go negative: first day it happens and by how much."""
+
+    datum: date
+    chybi: Decimal
+
+    def message(self) -> str:
+        d = self.datum
+        return (
+            f"Pokladna by k {d.day}. {d.month}. {d.year} byla v minusu o "
+            f"{format_display_amount(self.chybi)}. Chybí příjem nebo vklad?"
+        )
 
 
 ET_COLUMNS = tuple(range(1, 24))
@@ -564,6 +579,40 @@ class Journal:
                 raise LockedYearError(year)
         for r in rows:
             self.delete(r["id"])
+
+    def cash_shortfall(
+        self, when: date, amount: Decimal, exclude: set[str] | frozenset[str] = frozenset()
+    ) -> CashShortfall | None:
+        """Would taking ``amount`` out of the cash desk on ``when`` make its balance negative?
+
+        The outflow is placed after everything else of that day (like a new row) and the
+        running balance is followed to the last row of the book, so an expense dated back
+        that leaves a later expense uncovered is found too. Rows in ``exclude`` (the ones an
+        edit replaces) do not count. Only a warning for the user; nothing is refused.
+        """
+        start = self.start
+        if start is None or when < start or amount <= ZERO:
+            return None
+        balance, _ = self.opening_config()
+        placed = False
+        for year in sorted({*self.years(), when.year}):
+            for r in self.entries(year):
+                day: date = r["datum_uhrady"]
+                if not placed and day > when:
+                    placed = True
+                    balance -= amount
+                    if balance < ZERO:
+                        return CashShortfall(when, -balance)
+                if r["id"] in exclude or r["ucet"] != Account.CASH:
+                    continue
+                balance += r["castka"] if r["smer"] == Direction.INCOME else -r["castka"]
+                if placed and balance < ZERO:
+                    return CashShortfall(day, -balance)
+        if not placed:
+            balance -= amount
+            if balance < ZERO:
+                return CashShortfall(when, -balance)
+        return None
 
     # -- ET 328 ------------------------------------------------------------------
 

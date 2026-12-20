@@ -49,17 +49,28 @@ def test_upload_review_and_job_profit(page: Page, demo_url: str) -> None:
     expect(page.locator("table.list")).to_contain_text("Servis Ukazka")
 
 
-def test_uploading_a_paid_document_again_links_it(page: Page, demo_url: str) -> None:
+def test_uploading_a_paid_document_again_warns_of_duplicate(page: Page, demo_url: str) -> None:
     login(page, demo_url)
     page.goto(demo_url + "/doklady")
-    # The demo data already has this invoice, paid: same supplier account and VS.
+    # The demo data already has this invoice, paid (PD…-001): the same file again.
     page.set_input_files("input[name=soubory]", str(FIXTURES / "faktura-radky.pdf"))
     page.get_by_role("button", name="Nahrát a přečíst").click()
 
     expect(page).to_have_url(re.compile(r"/doklady/PD\d{4}-\d{3}$"))
-    expect(page.get_by_text(re.compile(r"PD\d{4}-001")).first).to_be_visible()
-    expect(page.locator("label.uncertain")).to_have_count(0)
-    expect(page.get_by_role("button", name="Potvrdit")).to_have_count(0)
+    warning = page.locator(".alert.duplicate")
+    expect(warning).to_contain_text("Možná duplicita")
+    expect(warning).to_contain_text("stejný soubor")
+    expect(warning.get_by_role("link", name=re.compile(r"PD\d{4}-001"))).to_be_visible()
+    duplicate_url = page.url
+    # It waits in the queue (not linked to the payment behind the user's back).
+    page.goto(demo_url + "/doklady?filtr=kontrola")
+    expect(page.locator("table.list")).to_contain_text("Možná duplicita")
+    page.goto(duplicate_url)
+    page.get_by_role("button", name="Potvrdit").click()
+    expect(page.get_by_role("alert").first).to_contain_text("Není duplicita")
+    # A duplicate is deleted from the queue.
+    page.get_by_role("button", name=re.compile("Smazat")).click()
+    expect(page).to_have_url(re.compile(r"/doklady\?filtr=kontrola$"))
 
 
 def test_cash_book_entry_and_et328(page: Page, demo_url: str) -> None:

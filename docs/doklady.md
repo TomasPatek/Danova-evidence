@@ -14,8 +14,8 @@ deníku.
 
 ## Postup
 
-1. Otevřete *Výdaje* a v části *Nahrát doklady* vyberte jeden nebo více souborů.
-   Klikněte na *Nahrát a přečíst*.
+1. Otevřete *Výdaje* a v části *Nahrát doklady* vyberte jeden nebo více souborů
+   (najednou nejvýš 50). Klikněte na *Nahrát a přečíst*.
 2. Aplikace doklad přečte, a to v tomto pořadí:
    1. ISDOC (samostatný soubor nebo příloha uvnitř PDF): údaje se převezmou přesně.
    2. QR platba: účet, částka, variabilní symbol, splatnost.
@@ -27,6 +27,9 @@ deníku.
 3. Otevře se formulář: vlevo náhled dokladu, vpravo přečtené údaje. Pole, která aplikace
    přečetla nejistě nebo nenašla, jsou zvýrazněná a označená *zkontrolujte*.
 4. Zkontrolujte dodavatele. Tlačítkem *Ověřit v ARES* doplníte název podle IČO.
+   Doklad zůstane u kontaktu, ke kterému už patří, i když název na dokladu opravíte
+   (kontakt se tím nepřejmenuje). K jinému dodavateli ho přesune jen jiné IČO; nový kontakt
+   vznikne, jen když žádný existující nesedí.
 5. Vyberte kategorii (sloupec ET 328, náhradní díly patří do *15 – materiál*) a zakázku.
    Aplikace zakázku navrhne podle adresy v dokladu, nebo nabídne jedinou rozpracovanou.
    Nákup bez zakázky je režie.
@@ -81,6 +84,16 @@ Po potvrzení si aplikace zapamatuje pro dodavatele kategorii, popis a způsob �
 - **Přečtená částka je bez DPH:** jako neplátce DPH zadávejte vždy částku včetně DPH.
 - **Upozornění na částku nad 80 000 Kč:** hmotný majetek nad 80 000 Kč se neuplatní najednou,
   ale odpisy (sloupec 20 a karta v *Majetku*, viz [roční přehled](rocni-prehled.md)).
+- **Část souborů se nenahrála:** najednou jde nahrát nejvýš 50 souborů. Ty navíc aplikace
+  vypíše jménem a nenahraje; nahrajte je v další dávce.
+- **„Částka může mít nejvýš dvě desetinná místa“:** v částce je překlep (např. `1 234,567`).
+  Aplikace ji nezaokrouhlí sama, opravte ji. Nejvyšší částka dokladu je 99 999 999,99 Kč.
+- **„Variabilní symbol může obsahovat jen číslice“:** VS má nejvýš 10 číslic, bez písmen
+  a mezer. Pokud dodavatel VS neuvádí, nechte pole prázdné.
+- **„Účet dodavatele zadejte ve tvaru …“:** účet zadejte jako `předčíslí-číslo/kód banky`
+  (např. `19-2000145399/0800`) nebo jako IBAN. Číslo s překlepem neprojde kontrolním součtem.
+- **„Datum splatnosti nesmí být dřív než datum vystavení“:** jedno z dat je přečtené špatně,
+  opravte ho podle dokladu.
 - **Chybně nahraný doklad:** dokud čeká na kontrolu, smažete ho tlačítkem *Smazat* pod
   formulářem (aplikace se zeptá, smazání nejde vrátit).
   Potvrzený doklad už smazat nejde, jen opravit.

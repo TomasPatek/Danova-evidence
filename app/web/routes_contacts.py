@@ -17,6 +17,7 @@ from app.invoices.service import InvoiceService
 from app.jobs import ZAKAZKY_SCHEMA
 from app.received import ReceivedDocs
 from app.storage import CsvTable, Record
+from app.storage.store import valid_year
 from app.web.forms import DIC_RE, EMAIL_RE, PSC_RE
 from app.web.security import verify_csrf
 from app.web.templating import render
@@ -60,6 +61,15 @@ def _from_form(form: dict[str, str]) -> tuple[Record, list[str]]:
     if rec["email"] and not EMAIL_RE.match(rec["email"]):
         errors.append("E-mail nemá správný tvar.")
     return rec, errors
+
+
+def _ares_date(text: str) -> date | None:
+    """Hidden field with the date of the ARES lookup; anything else means typed by hand."""
+    try:
+        value = date.fromisoformat(text.strip())
+    except ValueError:
+        return None
+    return value if valid_year(value.year) and value <= date.today() else None
 
 
 async def _form(request: Request) -> dict[str, str]:
@@ -150,9 +160,7 @@ def contact_ares(request: Request, ico: str = "", id: str = "") -> Response:
 async def contact_create(request: Request) -> Response:
     form = await _form(request)
     rec, errors = _from_form(form)
-    rec["ares_aktualizovano"] = (
-        date.fromisoformat(form["ares_aktualizovano"]) if form.get("ares_aktualizovano") else None
-    )
+    rec["ares_aktualizovano"] = _ares_date(form.get("ares_aktualizovano", ""))
     dup = _duplicate(request, rec["ico"])
     if dup and not form.get("i_tak"):
         errors.append(f"Kontakt s tímto IČO už existuje: {dup['nazev']}.")
@@ -228,6 +236,12 @@ async def contact_save(request: Request, contact_id: str) -> Response:
     # Values the form was rendered with; the mail job may have changed the contact since
     # (e.g. odběratel → obojí), so only fields the user actually edited are written.
     shown = {k: form[ORIG_PREFIX + k] for k in FIELDS if ORIG_PREFIX + k in form}
+    dup = _duplicate(request, rec["ico"], contact_id) if rec["ico"] != old["ico"] else None
+    if dup:
+        errors.append(
+            f"Kontakt s IČO {rec['ico']} už máte: {dup['nazev']} ({dup['id']}). "
+            "Dva kontakty se stejným IČO by se pletly u faktur a dokladů."
+        )
     if errors:
         return _detail(
             request,

@@ -10,7 +10,7 @@ from starlette.datastructures import FormData, UploadFile
 from app.storage.store import MAX_YEAR, MIN_YEAR, LockedYearError, valid_year
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-PSC_RE = re.compile(r"^\d{3} ?\d{2}$")
+PSC_RE = re.compile(r"^[0-9]{3} ?[0-9]{2}$")
 DIC_RE = re.compile(r"^[A-Z]{2}[0-9A-Z]{2,12}$")
 
 
@@ -29,6 +29,24 @@ def parse_date(text: str, label: str, errors: list[str], required: bool = True) 
         errors.append(f"{label[0].upper()}{label[1:]} má nesmyslný rok {value.year}.")
         return None
     return value
+
+
+# Files accepted in one upload (documents, bank e-mails); the rest is reported, not dropped.
+MAX_UPLOAD_FILES = 50
+
+
+def over_file_limit(names: list[str]) -> list[str]:
+    """Error naming the files beyond ``MAX_UPLOAD_FILES`` (empty when within the limit)."""
+    rest = names[MAX_UPLOAD_FILES:]
+    if not rest:
+        return []
+    shown = ", ".join(n[:80] for n in rest[:10]) + (
+        f" a další ({len(rest) - 10})" if len(rest) > 10 else ""
+    )
+    return [
+        f"Najednou jde nahrát nejvýš {MAX_UPLOAD_FILES} souborů. Nenahrané soubory ({len(rest)}): "
+        f"{shown}. Nahrajte je v další dávce."
+    ]
 
 
 def parse_year(text: str) -> int | None:

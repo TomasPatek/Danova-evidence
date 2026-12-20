@@ -107,10 +107,13 @@ def svc_job(invoices: list[Record], job_id: str) -> list[Record]:
 @router.get("/nastaveni")
 def settings_page(request: Request) -> Response:
     storage = request.app.state.storage
+    firma = FirmaConfig.load(request.app.state.settings.firma_path)
+    lockable = storage.lockable_years(Journal(storage, firma).start)
     return render(
         request,
         "nastaveni.html",
         locked_years=storage.locked_years(),
+        lockable_years=lockable,
         lock_default=date.today().year - 1,
     )
 

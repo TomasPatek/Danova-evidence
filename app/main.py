@@ -7,11 +7,13 @@ import mimetypes
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from http import HTTPStatus
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.exceptions import HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import Response
 
@@ -43,6 +45,19 @@ log = logging.getLogger("app")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 STATIC_DIR = Path(__file__).parent / "web" / "static"
+
+GENERIC_MESSAGES = {
+    400: "Adresa obsahuje neplatnou hodnotu.",
+    404: "Stránka nebo záznam neexistuje.",
+    405: "Tuto akci na této adrese nejde provést.",
+}
+
+
+def _phrase(status_code: int) -> str:
+    try:
+        return HTTPStatus(status_code).phrase
+    except ValueError:
+        return ""
 
 
 def create_app(
@@ -79,6 +94,10 @@ def create_app(
     app.state.storage = Storage(settings.data_dir)
     app.state.passwords = PasswordStore(settings.auth_path)
     app.state.throttle = LoginThrottle()
+    # Ten wrong setup codes block further attempts for 15 minutes (the code is short).
+    app.state.setup_throttle = LoginThrottle(
+        per_client=routes_wizard.SETUP_MAX_ATTEMPTS, global_limit=routes_wizard.SETUP_MAX_ATTEMPTS
+    )
     app.state.ares = ares or HttpAresClient()
     app.state.mailer = mailer or SmtpSender(settings)
     app.state.mailbox_factory = mailbox_factory or (lambda: ImapMailbox(settings))
@@ -133,7 +152,7 @@ def create_app(
             request,
             "chyba.html",
             status_code=404,
-            message="Stránka nebo záznam neexistuje.",
+            message=GENERIC_MESSAGES[404],
             code=404,
         )
 
@@ -143,12 +162,29 @@ def create_app(
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> Response:
-        return render(
+        # Starlette's own errors (unknown address, wrong method) carry an English phrase.
+        message = str(exc.detail)
+        if message == _phrase(exc.status_code):
+            message = GENERIC_MESSAGES.get(exc.status_code, "Požadavek se nepodařilo zpracovat.")
+        response = render(
             request,
             "chyba.html",
             status_code=exc.status_code,
-            message=str(exc.detail),
+            message=message,
             code=exc.status_code,
+        )
+        for name, value in (exc.headers or {}).items():
+            response.headers[name] = value
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError) -> Response:
+        # A mistyped address (``/prehledy/abc.pdf``, ``?strana=abc``) gets the usual page,
+        # not FastAPI's JSON. A bad part of the path means the record does not exist.
+        in_path = any(e.get("loc", ("",))[0] == "path" for e in exc.errors())
+        code = 404 if in_path else 400
+        return render(
+            request, "chyba.html", status_code=code, message=GENERIC_MESSAGES[code], code=code
         )
 
     return app

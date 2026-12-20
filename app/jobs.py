@@ -68,7 +68,7 @@ ZAKAZKY_SCHEMA = TableSchema(
     ),
 )
 
-_JOB_ID_RE = re.compile(r"^Z(\d{4})-(\d{3,})$")
+_JOB_ID_RE = re.compile(r"^Z([0-9]{4})-([0-9]{3,})$")
 _WORK_VALUES = {s.value for s in WORK_STATES}
 
 

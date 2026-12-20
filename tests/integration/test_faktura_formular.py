@@ -61,6 +61,13 @@ def test_all_line_errors_at_once_numbered_as_on_screen(ready: TestClient) -> Non
     assert invoice_count(ready) == 0
 
 
+def test_line_price_with_three_decimals_says_why(ready: TestClient) -> None:
+    data = form(ready, "", popis=["Montáž"], mnozstvi=["1"], jednotka=["hod"], cena=["1 234,567"])
+    resp = ready.post("/faktury/nova", data=data)
+    assert resp.status_code == 400
+    assert "Položka 1: cena může mít nejvýš dvě desetinná místa (haléře)." in resp.text
+
+
 def test_line_with_description_but_no_price(ready: TestClient) -> None:
     cid = new_contact(ready)
     data = form(ready, cid, popis=["Práce"], mnozstvi=["0"], jednotka=["hod"], cena=[""])

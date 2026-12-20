@@ -10,7 +10,7 @@ import pytest
 from app.storage import Column, ColumnKind, CsvTable, SchemaError, TableSchema
 from app.storage.atomic import atomic_write_text
 from app.storage.audit import AuditLog
-from app.storage.csvformat import decode_text, encode_text
+from app.storage.csvformat import clean_text, decode_text, encode_text
 
 SCHEMA = TableSchema(
     name="test.csv",
@@ -248,3 +248,19 @@ def test_audit_not_written_when_nothing_changes(tmp_path: Path) -> None:
     before = len(audit.entries())
     t.update("1", {"nazev": TRICKY_TEXT})
     assert len(audit.entries()) == before
+
+
+def test_clean_text_keeps_tab_and_line_breaks() -> None:
+    assert clean_text("a\x00b\x01c\x1b[0m\x7fd\x0b\x0c") == "abc[0md"
+    assert clean_text("řádek 1\r\nřádek 2\tx") == "řádek 1\r\nřádek 2\tx"
+
+
+def test_control_characters_are_stripped_on_write(table: CsvTable) -> None:
+    rec = table.insert(sample("A1", nazev="Jana\x00Vzorová"))
+    assert rec["nazev"] == "JanaVzorová"
+    table.update("A1", {"nazev": "x\x1by"})
+    raw = table.path.read_text(encoding="utf-8")
+    assert "\x00" not in raw and "\x1b" not in raw
+    with table.path.open(encoding="utf-8-sig", newline="") as fh:
+        assert [r["nazev"] for r in csv.DictReader(fh, delimiter=";")] == ["xy"]
+    assert table.get("A1")["nazev"] == "xy"  # type: ignore[index]

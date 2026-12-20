@@ -22,7 +22,8 @@ from app.assets import (
     disposal_expense,
 )
 from app.config import FirmaConfig
-from app.money import format_display_amount, parse_user_amount
+from app.journal import Journal
+from app.money import amount_error, format_display_amount, parse_user_amount
 from app.storage import InvalidYearError, valid_year
 from app.tax.annual import annual_report, to_markdown
 from app.tax.depreciation import GROUPS, DepreciationError, Method
@@ -80,8 +81,8 @@ def _draft(form: dict[str, str]) -> tuple[AssetDraft | None, list[str]]:
     when = parse_date(form.get("datum_porizeni", ""), "datum pořízení", errors)
     try:
         price = parse_user_amount(form.get("vstupni_cena", ""))
-    except ValueError:
-        errors.append("Vstupní cena není platná částka.")
+    except ValueError as exc:
+        errors.append(amount_error(exc, "Vstupní cena", "není platná částka"))
         price = None
     try:
         group = int(form.get("odpisova_skupina", ""))
@@ -189,6 +190,9 @@ async def asset_dispose(request: Request, asset_id: str) -> Response:
     form = await _form(request)
     errors: list[str] = []
     when = parse_date(form.get("datum_vyrazeni", ""), "datum vyřazení", errors, required=False)
+    if when is not None and when > date.today():
+        # Disposal is recorded when it happens; a future one would change future years now.
+        errors.append("Datum vyřazení nesmí být v budoucnosti.")
     if not errors:
         try:
             _assets(request).dispose(asset_id, when, form.get("zpusob_vyrazeni", ""))
@@ -276,5 +280,8 @@ async def year_lock(request: Request) -> Response:
             return RedirectResponse(f"/nastaveni?zamek_chyba={year}#zamek", status_code=303)
         storage.set_locked(year, False)
     else:
+        firma = FirmaConfig.load(request.app.state.settings.firma_path)
+        if year not in storage.lockable_years(Journal(storage, firma).start):
+            return RedirectResponse("/nastaveni?zamek_neplatny=1#zamek", status_code=303)
         storage.set_locked(year, True)
     return RedirectResponse("/nastaveni?ulozeno=1#zamek", status_code=303)

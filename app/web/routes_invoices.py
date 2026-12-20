@@ -35,6 +35,7 @@ from app.jobs import ZAKAZKY_SCHEMA, JobState
 from app.journal import Journal, PaymentMethod
 from app.mail.smtp import Attachment, MailError, build_message
 from app.money import (
+    amount_error,
     format_csv_amount,
     format_csv_decimal,
     parse_user_amount,
@@ -128,8 +129,8 @@ def _line_errors(lines: list[FormLine]) -> tuple[list[DraftLine], list[str]]:
         else:
             try:
                 price = parse_user_amount(line.cena)
-            except ValueError:
-                problems.append("cena není platná částka")
+            except ValueError as exc:
+                problems.append(amount_error(exc, "cena", "není platná částka").rstrip("."))
         if problems:
             errors.append(f"Položka {i}: {', '.join(problems)}.")
         elif qty is not None and price is not None:
@@ -594,8 +595,8 @@ async def invoice_paid(request: Request, cislo: str) -> Response:
     if str(form.get("castka", "")).strip():
         try:
             amount = parse_user_amount(str(form.get("castka", "")))
-        except ValueError:
-            errors.append("Částka úhrady není platné číslo.")
+        except ValueError as exc:
+            errors.append(amount_error(exc, "Částka úhrady"))
     status = 400
     if when is not None and not errors:
         try:

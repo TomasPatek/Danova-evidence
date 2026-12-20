@@ -91,3 +91,16 @@ def test_invoice_of_locked_year_can_be_paid_later(setup: tuple[Storage, FirmaCon
     paid = svc.mark_paid(inv["cislo"], date(2027, 1, 4), today=date(2027, 1, 10))
     assert paid["stav"] == "uhrazena"
     assert Journal(storage, firma).for_document(inv["cislo"])[0]["datum_uhrady"] == date(2027, 1, 4)
+
+
+def test_lockable_years(tmp_path: Path) -> None:
+    storage = Storage(tmp_path / "data")
+    today = date(2027, 6, 1)
+    assert storage.lockable_years(None, today) == []
+    assert storage.lockable_years(date(2025, 10, 1), today) == [2025, 2026, 2027]
+    (storage.data_dir / "2023").mkdir(parents=True)
+    (storage.data_dir / "2023" / "doklady-prijate.csv").write_text("x", encoding="utf-8")
+    (storage.data_dir / "2024").mkdir()  # an empty folder holds no records
+    (storage.data_dir / "2031").mkdir()
+    (storage.data_dir / "2031" / "denik.csv").write_text("x", encoding="utf-8")
+    assert storage.lockable_years(date(2026, 1, 1), today) == [2023, 2026, 2027]

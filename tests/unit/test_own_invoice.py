@@ -12,7 +12,7 @@ from app.config import FirmaConfig
 from app.contacts import KONTAKTY_SCHEMA
 from app.ingest.own_invoice import Customer
 from app.invoices.service import DraftLine, InvoiceDraft, InvoiceError, InvoiceService
-from app.received import ReceivedDocs, ReceivedError
+from app.received import Confirmation, ReceivedDocs, ReceivedError
 from app.storage import LockedYearError, Storage
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "doklady" / "vydana-airbank.pdf"
@@ -137,3 +137,27 @@ def test_take_over_into_locked_year_creates_nothing(docs: ReceivedDocs) -> None:
     assert InvoiceService(docs.storage, docs.firma).view("20260042") is None
     assert docs.storage.table(KONTAKTY_SCHEMA).all() == []
     assert not list(docs.storage.data_dir.glob("2026/faktury/*.pdf"))
+
+
+def test_own_invoice_cannot_be_confirmed_as_an_expense(docs: ReceivedDocs) -> None:
+    rec = docs.upload(FIXTURE.read_bytes(), today=date(2026, 11, 8))
+    crafted = Confirmation(
+        typ="faktura",
+        dodavatel_ico="",
+        dodavatel_nazev="Petr Zákazník",
+        cislo_dodavatele="20260042",
+        datum_vystaveni=date(2026, 11, 5),
+        datum_splatnosti=None,
+        castka=D("1250"),
+        vs="",
+        ucet="",
+        popis="Oprava pračky",
+        kategorie=15,
+        zakazka_id="",
+        zpusob_uhrady="převod",
+        datum_uhrady=None,
+    )
+    with pytest.raises(ReceivedError, match="vlastní fakturu"):
+        docs.confirm(rec["id"], crafted)
+    assert docs.require(rec["id"])["typ"] == "vydaná faktura"
+    assert docs.require(rec["id"])["stav"] == "ke kontrole"

@@ -24,13 +24,13 @@ from app.journal import (
     PaymentMethod,
     attachment_kind,
 )
-from app.money import format_display_amount, sum_money
+from app.money import format_display_amount, max_amount_message, over_max, sum_money
 from app.storage import CsvTable, LockedYearError, Record, Storage
 from app.storage.atomic import atomic_write_bytes, file_lock
 from app.tax.categories import Direction, default_category
 
 CURRENCY = "CZK"
-_YEAR_DIR_RE = re.compile(r"^\d{4}$")
+_YEAR_DIR_RE = re.compile(r"^[0-9]{4}$")
 
 # States from which an invoice can still be paid or cancelled.
 OPEN_STATES = (InvoiceState.ISSUED, InvoiceState.SENT)
@@ -76,6 +76,8 @@ class InvoiceView:
     job: Record | None
     firma: FirmaConfig
     spayd: str | None
+    # Why an unpaid invoice has no payment QR code (e.g. amount over the QR Platba limit).
+    qr_note: str = ""
 
     @property
     def cislo(self) -> str:
@@ -135,6 +137,7 @@ class InvoiceService:
         if invoice is None:
             return None
         customer = self.storage.table(KONTAKTY_SCHEMA).get(invoice["kontakt_id"]) or {}
+        spayd, note = self._payment_qr(invoice)
         job = None
         if invoice["zakazka_id"]:
             job = self.storage.table(ZAKAZKY_SCHEMA).get(invoice["zakazka_id"])
@@ -144,26 +147,34 @@ class InvoiceService:
             customer=customer,
             job=job,
             firma=self.firma,
-            spayd=self.payment_qr(invoice),
+            spayd=spayd,
+            qr_note=note,
         )
 
     def payment_qr(self, invoice: Record) -> str | None:
+        return self._payment_qr(invoice)[0]
+
+    def _payment_qr(self, invoice: Record) -> tuple[str | None, str]:
+        """QR Platba payload, or None with the reason when an unpaid invoice gets none."""
         if not self.firma.banka.iban or invoice["stav"] not in OPEN_STATES:
-            return None
+            return None, ""
         rest = self.remaining(invoice)
         if rest <= 0:
-            return None
+            return None, ""
         try:
-            return build_spayd(
-                self.firma.banka.iban,
-                rest,
-                vs=invoice["vs"],
-                message=f"Faktura {invoice['cislo']}",
-                currency=invoice["mena"],
-                due=invoice["datum_splatnosti"],
+            return (
+                build_spayd(
+                    self.firma.banka.iban,
+                    rest,
+                    vs=invoice["vs"],
+                    message=f"Faktura {invoice['cislo']}",
+                    currency=invoice["mena"],
+                    due=invoice["datum_splatnosti"],
+                ),
+                "",
             )
-        except SpaydError:
-            return None
+        except SpaydError as exc:
+            return None, f"QR kód pro platbu není k dispozici: {exc}."
 
     def pdf_path(self, invoice: Record) -> Path:
         year = _year_of(invoice["cislo"])
@@ -195,11 +206,16 @@ class InvoiceService:
                     errors.append(f"Položka {i}: chybí popis.")
                 if line.mnozstvi == 0:
                     errors.append(f"Položka {i}: množství nesmí být nula.")
+                elif over_max(line.cena_jednotkova) or over_max(line.celkem):
+                    errors.append(f"Položka {i}: {max_amount_message('cena')}")
             if draft.lines:
                 try:
-                    draft.total  # noqa: B018 - validates the sum
+                    total = draft.total
                 except ValueError:
                     errors.append("Celková částka faktury musí být kladná.")
+                else:
+                    if over_max(total):
+                        errors.append(max_amount_message("Celková částka faktury"))
         if dates and draft.datum_splatnosti < draft.datum_vystaveni:
             errors.append("Datum splatnosti nesmí být dřív než datum vystavení.")
         return errors
@@ -705,6 +721,6 @@ class InvoiceService:
 
 
 def _year_of(cislo: str) -> int | None:
-    if not re.fullmatch(r"\d{7,8}", cislo):
+    if not re.fullmatch(r"[0-9]{7,8}", cislo):
         return None
     return int(cislo[:4])

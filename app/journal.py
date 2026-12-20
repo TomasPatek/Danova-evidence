@@ -18,7 +18,15 @@ from pathlib import Path
 from app.config import FirmaConfig
 from app.ingest.files import FileKind, UploadError, detect
 from app.jobs import ZAKAZKY_SCHEMA
-from app.money import ZERO, format_display_amount, parse_csv_amount, round_money, sum_money
+from app.money import (
+    ZERO,
+    format_display_amount,
+    max_amount_message,
+    over_max,
+    parse_csv_amount,
+    round_money,
+    sum_money,
+)
 from app.storage import Record, Storage
 from app.storage.atomic import atomic_write_bytes, file_lock
 from app.storage.csvformat import Column, ColumnKind, TableSchema
@@ -94,7 +102,7 @@ DENIK_SCHEMA = TableSchema(
 )
 
 ATTACHMENT_DIR = "pokladna"
-_ENTRY_ID_RE = re.compile(r"^D(\d{4})-\d+$")
+_ENTRY_ID_RE = re.compile(r"^D([0-9]{4})-[0-9]+$")
 
 
 def attachment_kind(data: bytes) -> FileKind:
@@ -204,7 +212,7 @@ def _empty_columns() -> dict[int, Decimal]:
 
 
 def _id_seq(entry_id: str) -> int:
-    m = re.match(r"^D\d{4}-(\d+)$", entry_id)
+    m = re.match(r"^D[0-9]{4}-([0-9]+)$", entry_id)
     return int(m.group(1)) if m else 0
 
 
@@ -258,7 +266,7 @@ class Journal:
             for p in data.iterdir():
                 if (
                     p.is_dir()
-                    and re.fullmatch(r"\d{4}", p.name)
+                    and re.fullmatch(r"[0-9]{4}", p.name)
                     and (p / DENIK_SCHEMA.name).exists()
                 ):
                     found.add(int(p.name))
@@ -277,6 +285,8 @@ class Journal:
             )
         if d.castka <= ZERO:
             raise JournalError("Částka musí být kladná.")
+        if over_max(d.castka):
+            raise JournalError(max_amount_message("Částka"))
         if d.smer not in (Direction.INCOME, Direction.EXPENSE):
             raise JournalError("Směr musí být příjem nebo výdaj.")
         allowed = {c.column for c in categories(Direction(d.smer))}
@@ -308,7 +318,7 @@ class Journal:
             return d.doklad_id
         else:
             prefix, suffix = "B", ""
-        pattern = re.compile(rf"{prefix}(\d+){re.escape(suffix)}")
+        pattern = re.compile(rf"{prefix}([0-9]+){re.escape(suffix)}")
         used = [int(m.group(1)) for r in rows if (m := pattern.fullmatch(r["cislo_dokladu"]))]
         return f"{prefix}{max(used, default=0) + 1}{suffix}"
 
@@ -389,7 +399,7 @@ class Journal:
 
     def set_number(self, entry_id: str, number: str) -> Record:
         """Replace the document number of a bank row (e.g. with the transaction code)."""
-        m = re.match(r"^D(\d{4})-\d+$", entry_id)
+        m = re.match(r"^D([0-9]{4})-[0-9]+$", entry_id)
         if not m or not _TRANSACTION_CODE_RE.fullmatch(number):
             raise JournalError("Neplatný zápis nebo číslo dokladu.")
         return self.storage.table(DENIK_SCHEMA, int(m.group(1))).update(
@@ -409,9 +419,9 @@ class Journal:
         prefix = "PPD" if income else "VPD"
         year = entry["datum_uhrady"].year % 100
         text = re.sub(r"\s+", "", typed).upper()
-        if text.isdigit():
+        if text.isascii() and text.isdigit():
             text = f"{prefix}{text}/{year:02d}"
-        m = re.fullmatch(r"(PPD|VPD)([1-9]\d{0,4})/(\d{2})", text)
+        m = re.fullmatch(r"(PPD|VPD)([1-9][0-9]{0,4})/([0-9]{2})", text)
         if not m:
             raise JournalError(f"Zadejte číslo ve tvaru {prefix}1/{year:02d}.")
         if m.group(1) != prefix:
@@ -471,7 +481,7 @@ class Journal:
 
     def delete(self, entry_id: str) -> None:
         """Remove a row; a transfer loses both halves, a bank movement its pairing."""
-        m = re.match(r"^D(\d{4})-\d+$", entry_id)
+        m = re.match(r"^D([0-9]{4})-[0-9]+$", entry_id)
         if not m:
             raise JournalError("Neplatný zápis.")
         table = self.storage.table(DENIK_SCHEMA, int(m.group(1)))

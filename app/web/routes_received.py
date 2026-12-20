@@ -25,7 +25,7 @@ from app.ingest.pdfrender import render_page
 from app.invoices.service import DraftLine, InvoiceDraft
 from app.jobs import ZAKAZKY_SCHEMA
 from app.journal import Journal, PaymentMethod
-from app.money import parse_user_amount
+from app.money import amount_error, parse_user_amount
 from app.received import (
     OWN_INVOICE_TYPE,
     Confirmation,
@@ -39,7 +39,13 @@ from app.received import (
 )
 from app.storage import LockedYearError, Record
 from app.tax.categories import EXPENSE_COLUMNS, hints_for_expense
-from app.web.forms import error_status, parse_date, parse_year
+from app.web.forms import (
+    MAX_UPLOAD_FILES,
+    error_status,
+    over_file_limit,
+    parse_date,
+    parse_year,
+)
 from app.web.security import verify_csrf
 from app.web.templating import render
 
@@ -47,7 +53,6 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/doklady", dependencies=[Depends(verify_csrf)])
 
 PREVIEW_SCALE = 1.4
-MAX_FILES = 20
 
 
 def _docs(request: Request) -> ReceivedDocs:
@@ -168,8 +173,8 @@ async def doc_upload(request: Request) -> Response:
     limit = request.app.state.settings.max_upload_bytes
     docs = _docs(request)
     created: list[str] = []
-    errors: list[str] = []
-    for f in files[:MAX_FILES]:
+    errors = over_file_limit([f.filename or "soubor" for f in files])
+    for f in files[:MAX_UPLOAD_FILES]:
         data = await f.read(limit + 1)
         name = (f.filename or "soubor")[:80]
         if len(data) > limit:
@@ -307,8 +312,8 @@ def _confirmation(form: FormData) -> tuple[Confirmation, list[str], dict[str, An
     if raw["castka"]:
         try:
             amount = parse_user_amount(raw["castka"])
-        except ValueError:
-            errors.append("Částka není platné číslo.")
+        except ValueError as exc:
+            errors.append(amount_error(exc))
     try:
         column = int(raw["kategorie"])
     except ValueError:
@@ -521,8 +526,8 @@ async def doc_take_over(request: Request, doc_id: str) -> Response:
     due = parse_date(v["datum_splatnosti"], "datum splatnosti", errors)
     try:
         amount = parse_user_amount(v["castka"])
-    except ValueError:
-        errors.append("Částka není platné číslo.")
+    except ValueError as exc:
+        errors.append(amount_error(exc))
         amount = None
     if not v["popis"]:
         errors.append("Vyplňte, co fakturujete.")

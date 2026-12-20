@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from app.ares.ico import normalize_ico, validate_ico
-from app.banks.ucet import account_key
+from app.banks.ucet import AccountError, account_key, iban_is_valid, parse_cz_account
 from app.config import FirmaConfig
 from app.contacts import KONTAKTY_SCHEMA, ContactType, new_contact_id
 from app.ingest.files import FileKind, detect
@@ -36,7 +36,7 @@ from app.ingest.templates import SupplierTemplates
 from app.invoices.service import InvoiceDraft, InvoiceError, InvoiceService
 from app.jobs import ZAKAZKY_SCHEMA
 from app.journal import Account, EntryDraft, Journal, JournalError, PaymentMethod
-from app.money import ZERO
+from app.money import ZERO, max_amount_message, over_max
 from app.storage import CsvTable, LockedYearError, Record, Storage
 from app.storage.atomic import atomic_write_bytes, file_lock
 from app.storage.csvformat import Column, ColumnKind, TableSchema
@@ -218,12 +218,34 @@ LINK_DAYS = 120
 
 
 def _seq(doc_id: str) -> int:
-    m = re.match(r"^PD\d{4}-(\d+)$", doc_id)
+    m = re.match(r"^PD[0-9]{4}-([0-9]+)$", doc_id)
     return int(m.group(1)) if m else 0
 
 
+def entry_text(popis: str, supplier: str) -> str:
+    """Cash book text of a document: what was bought and from whom, the supplier once.
+
+    The suggested description is already "Nákup – <supplier>"; appending the supplier
+    again gave "Nákup – Firma – Firma".
+    """
+    text = popis.strip() or "Nákup"
+    supplier = supplier.strip()
+    if supplier and supplier.casefold() not in text.casefold():
+        text = f"{text} – {supplier}"
+    return text[:200]
+
+
+def _account_ok(text: str) -> bool:
+    """A Czech account number or an IBAN, both with a valid checksum."""
+    try:
+        parse_cz_account(text)
+    except AccountError:
+        return iban_is_valid(text)
+    return True
+
+
 def year_of(doc_id: str) -> int | None:
-    m = re.match(r"^PD(\d{4})-\d+$", doc_id)
+    m = re.match(r"^PD([0-9]{4})-[0-9]+$", doc_id)
     return int(m.group(1)) if m else None
 
 
@@ -247,7 +269,7 @@ class ReceivedDocs:
                 int(p.name)
                 for p in data.iterdir()
                 if p.is_dir()
-                and re.fullmatch(r"\d{4}", p.name)
+                and re.fullmatch(r"[0-9]{4}", p.name)
                 and (p / DOKLADY_SCHEMA.name).exists()
             ),
             reverse=True,
@@ -433,8 +455,20 @@ class ReceivedDocs:
             errors.append("IČO dodavatele nemá platný kontrolní součet.")
         if c.datum_vystaveni is None:
             errors.append("Vyplňte datum vystavení.")
+        elif c.datum_splatnosti is not None and c.datum_splatnosti < c.datum_vystaveni:
+            errors.append("Datum splatnosti nesmí být dřív než datum vystavení.")
+        vs = c.vs.strip()
+        if vs and not re.fullmatch(r"[0-9]{1,10}", vs):
+            errors.append("Variabilní symbol může obsahovat jen číslice (nejvýš 10).")
+        if c.ucet.strip() and not _account_ok(c.ucet):
+            errors.append(
+                "Účet dodavatele zadejte ve tvaru [předčíslí-]číslo/kód banky nebo jako IBAN "
+                "(se správným kontrolním součtem)."
+            )
         if c.castka is None or c.castka <= ZERO:
             errors.append("Částka musí být kladná.")
+        elif over_max(c.castka):
+            errors.append(max_amount_message("Částka"))
         if c.kategorie not in {cat.column for cat in EXPENSE_COLUMNS}:
             errors.append("Vyberte kategorii výdaje.")
         if c.zpusob_uhrady not in {m.value for m in PaymentMethod}:
@@ -445,16 +479,30 @@ class ReceivedDocs:
             errors.append("Datum úhrady nesmí být v budoucnosti.")
         return errors
 
-    def _contact_for(self, c: Confirmation) -> str:
+    def _contact_for(self, c: Confirmation, linked_id: str = "") -> str:
+        """Supplier contact of the document; a new one only when no existing one fits.
+
+        The contact the document is already linked to stays, even when the name printed on
+        the document differs (a typo fixed, "s.r.o." added); only another IČO moves the
+        document to another supplier. The existing contact is never renamed here.
+        """
         contacts = self.storage.table(KONTAKTY_SCHEMA)
         ico = normalize_ico(c.dodavatel_ico) if c.dodavatel_ico else ""
-        for row in contacts.all():
-            if (ico and row["ico"] == ico) or (
-                not ico and row["nazev"] == c.dodavatel_nazev.strip()
-            ):
-                if row["typ"] == ContactType.CUSTOMER:
-                    contacts.update(row["id"], {"typ": ContactType.BOTH.value})
-                return str(row["id"])
+        rows = contacts.all()
+        linked = next((r for r in rows if linked_id and r["id"] == linked_id), None)
+        match = None
+        if ico:
+            match = next((r for r in rows if r["ico"] == ico), None)
+            if match is None and linked is not None and not linked["ico"]:
+                match = linked
+        else:
+            match = linked or next(
+                (r for r in rows if r["nazev"] == c.dodavatel_nazev.strip()), None
+            )
+        if match is not None:
+            if match["typ"] == ContactType.CUSTOMER:
+                contacts.update(match["id"], {"typ": ContactType.BOTH.value})
+            return str(match["id"])
         new = contacts.insert(
             lambda rows: {
                 "id": new_contact_id(rows, self.storage.audit.path),
@@ -488,7 +536,14 @@ class ReceivedDocs:
         target_year = (today or date.today()).year if doc_id is None else (year_of(doc_id) or 0)
         if self.storage.is_locked(target_year):
             raise LockedYearError(target_year)  # before a supplier contact is created
-        kontakt_id = self._contact_for(c)
+        linked_id = ""
+        if doc_id is not None:
+            existing = self.require(doc_id)
+            if existing["typ"] == OWN_INVOICE_TYPE:
+                # Your own invoice is income; it is taken over, never confirmed as an expense.
+                raise ReceivedError("Vaši vlastní fakturu nejde potvrdit jako výdaj.")
+            linked_id = str(existing["kontakt_id"] or "")
+        kontakt_id = self._contact_for(c, linked_id)
         values: Record = {
             "typ": c.typ if c.typ in {t.value for t in DocType} else DocType.OTHER.value,
             "kontakt_id": kontakt_id,
@@ -619,7 +674,7 @@ class ReceivedDocs:
                         smer=Direction.EXPENSE.value,
                         castka=doc["castka"],
                         kategorie=doc["kategorie"],
-                        popis=f"{doc['popis'] or 'Nákup'} – {doc['dodavatel_nazev']}"[:200],
+                        popis=entry_text(doc["popis"], doc["dodavatel_nazev"]),
                         zpusob_uhrady=method,
                         doklad_id=doc_id,
                         zakazka_id=doc["zakazka_id"],

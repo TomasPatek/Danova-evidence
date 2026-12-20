@@ -22,7 +22,7 @@ PROTECTED = ["/", "/nastaveni", "/pruvodce/firma", "/pruvodce/banka", "/pruvodce
 
 
 def logout(client: TestClient) -> None:
-    token = get_csrf(client, "/nastaveni")
+    token = get_csrf(client, "/pruvodce/firma")  # reachable before the wizard is finished too
     assert client.post("/odhlaseni", data={"csrf_token": token}).status_code == 303
 
 
@@ -175,7 +175,8 @@ def test_wizard_writes_configuration(client: TestClient, settings: Settings) -> 
 
 def test_dashboard_redirects_to_wizard_until_done(client: TestClient) -> None:
     set_password(client)
-    assert client.get("/").headers["location"] == "/pruvodce"
+    # Straight to the first step that is missing data (the company).
+    assert client.get("/").headers["location"] == "/pruvodce/firma"
 
 
 def test_wizard_validation_errors(client: TestClient) -> None:

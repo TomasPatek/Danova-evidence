@@ -43,6 +43,7 @@
     <h2>Uzamčení roku</h2>
     <p class="muted">Uzamčený rok nejde měnit (deník, banka, vystavení a úpravy faktur a dokladů).
     Faktury a doklady z něj jde dál označit jako uhrazené.</p>
+    {% if request.query_params.get("zamek_neplatny") %}<p class="warn">Uzamknout jde jen rok, za který aplikace vede záznamy{% if lockable_years %} ({{ lockable_years | join(", ") }}){% endif %}.</p>{% endif %}
     {% if request.query_params.get("zamek_chyba") %}<p class="warn">Pro odemčení napište do pole rok {{ request.query_params.get("zamek_chyba") }}.</p>{% endif %}
     {% for y in locked_years %}
     <form method="post" action="/nastaveni/zamek" class="inline-form">

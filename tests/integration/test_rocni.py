@@ -42,21 +42,21 @@ def add_asset(client: TestClient, **kw: str) -> str:
 
 
 def test_asset_lifecycle(ready: TestClient) -> None:
-    aid = add_asset(ready)
+    aid = add_asset(ready, datum_porizeni=f"{YEAR - 4}-03-01")
     page = ready.get(f"/majetek/{aid}").text
     assert "33\xa0000,00" in page and "66\xa0750,00" in page  # 11 %, then 22,25 %
-    ready.post(f"/majetek/{aid}/prerusit/{YEAR + 1}", data={"csrf_token": token(ready)})
+    ready.post(f"/majetek/{aid}/prerusit/{YEAR - 3}", data={"csrf_token": token(ready)})
     assert "Obnovit odpisování" in ready.get(f"/majetek/{aid}").text
     resp = ready.post(
         f"/majetek/{aid}/vyradit",
-        data={"csrf_token": token(ready), "datum_vyrazeni": f"{YEAR + 3}-06-30"},
+        data={"csrf_token": token(ready), "datum_vyrazeni": f"{YEAR - 1}-06-30"},
     )
     assert resp.status_code == 400 and "Vyberte, jak byl majetek vyřazen" in resp.text
     ready.post(
         f"/majetek/{aid}/vyradit",
         data={
             "csrf_token": token(ready),
-            "datum_vyrazeni": f"{YEAR + 3}-06-30",
+            "datum_vyrazeni": f"{YEAR - 1}-06-30",
             "zpusob_vyrazeni": "prodej",
         },
     )

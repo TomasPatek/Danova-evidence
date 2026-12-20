@@ -252,3 +252,11 @@ def test_year_end_receivables_and_payables(storage: Storage, firma: FirmaConfig)
     (rec,) = r.receivables
     assert rec["zbyva"] == D("3000.00")  # payment from January does not count
     assert [d["id"] for d in r.payables] == [first["id"]]
+
+
+def test_asset_document_must_exist_and_price_is_capped(storage: Storage) -> None:
+    book = AssetBook(storage)
+    with pytest.raises(AssetError, match="PD2027-999 v přijatých dokladech není"):
+        book.add(AssetDraft("Bagr", date(2027, 3, 1), D("100000"), 1, "rovnoměrný", "PD2027-999"))
+    with pytest.raises(AssetError, match="nejvyšší povolená částka"):
+        book.add(AssetDraft("Bagr", date(2027, 3, 1), D("100000000"), 1, "rovnoměrný"))

@@ -1,0 +1,6 @@
+{# Notes after an upload, each optionally with a link. Needs `notices`. #}
+{% if notices %}
+<div class="alert alert-info notices" role="status">
+  <ul>{% for n in notices %}<li>{{ n.text }}{% if n.href %} <a href="{{ n.href }}">{{ n.link }}</a>{% endif %}</li>{% endfor %}</ul>
+</div>
+{% endif %}

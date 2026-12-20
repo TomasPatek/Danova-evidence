@@ -167,6 +167,33 @@ Přijaté doklady (faktury a účtenky od dodavatelů). Soubory leží ve složc
 | `neni_duplicita` | `ano` / `ne` | Uživatel potvrdil, že doklad není duplicitou dříve nahraného dokladu. |
 | `interni_cislo` | text | Interní číslo `VRRRR-NNNN` ze souvislé řady roku, např. `V2027-0001`. Přidělí se při potvrzení dokladu (rok podle složky dokladu) a už se nemění; doklad, který čeká na kontrolu, ho ještě nemá. |
 
+### `RRRR/uctenky.csv`
+
+Účtenky EET vystavené v aplikaci MOJE eet a převzaté do evidence (rok podle data účtenky). PDF leží ve složce `uctenky/` roku a jmenuje se podle `id`. Zákonnou evidenci tržby provedla MOJE eet; tady je jen záznam a vazba na peněžní deník.
+
+| Sloupec | Typ | Popis |
+| --- | --- | --- |
+| `id` | text | Neměnný identifikátor `URRRR-NNNN`, např. `U2027-0001`. |
+| `cislo` | text | Číslo účtenky z MOJE eet, např. `EJ100200_00001/2027`. |
+| `evidencni_jednotka` | text | Číslo evidenční jednotky z účtenky. |
+| `pokladna` | text | Pokladna z účtenky, např. `MOJE EET`. |
+| `datum` | datum (`RRRR-MM-DD`) | Datum z účtenky (místní čas). |
+| `cas` | text | Čas z účtenky `HH:MM:SS`. |
+| `castka` | částka (`1234,50`) | Celková cena z účtenky; u storna záporná. |
+| `polozky` | text | Položky účtenky, každá na vlastním řádku: `název: počet × cena za MJ = cena`. |
+| `pok` | text | Potvrzovací kód POK z účtenky; prázdné = účtenka bez POK. |
+| `soubor` | text | PDF účtenky, cesta v rámci složky roku. |
+| `zdroj` | text | `e-mail` nebo `upload`. |
+| `otisk` | text | SHA-256 otisk PDF, podle kterého se pozná stejný soubor. |
+| `stav` | text | `ke kontrole`, `čeká na platbu` (QR nebo karta, čeká na platbu v bance), `uhrazena` (je v peněžním deníku) nebo `k faktuře` (QR nebo karta, platí fakturu; úhrada se páruje u faktury). |
+| `zpusob_uhrady` | text | `hotovost` nebo `QR nebo karta` (po kontrole). |
+| `datum_uhrady` | datum (`RRRR-MM-DD`) | Datum zápisu úhrady do deníku. |
+| `zakazka_id` | text | Zakázka, ke které tržba patří; prázdné = bez zakázky. |
+| `kontakt_id` | text | Odběratel, odkaz na `kontakty.csv` (nepovinné). |
+| `faktura` | text | Vydaná faktura, kterou účtenka platí (nepovinné). |
+| `denik_id` | text | Zápisy v deníku vytvořené z účtenky (oddělené čárkou). |
+| `poznamka` | text | Volná poznámka. |
+
 ### `RRRR/denik.csv`
 
 Peněžní deník roku. Každý řádek je jeden pohyb peněz v pokladně nebo na účtu, s datem skutečné úhrady. Sloupec `kategorie` je číslo sloupce tiskopisu ET 328.
@@ -175,8 +202,8 @@ Peněžní deník roku. Každý řádek je jeden pohyb peněz v pokladně nebo n
 | --- | --- | --- |
 | `id` | text | Neměnný identifikátor `DRRRR-NNNN`. |
 | `datum_uhrady` | datum (`RRRR-MM-DD`) | Datum skutečné úhrady (ne datum vystavení). |
-| `cislo_dokladu` | text | Číslo dokladu ve sloupci *b* ET 328: u účtu kód transakce z notifikace banky, bez něj číslo faktury nebo přijatého dokladu, u hotovosti příjmový `PPD1/27…` nebo výdajový `VPD1/27…` pokladní doklad (číslo/dvojčíslí roku), u bankovního pohybu bez dokladu `B1…`. |
-| `doklad_id` | text | Vazba na vydanou fakturu nebo přijatý doklad. |
+| `cislo_dokladu` | text | Číslo dokladu ve sloupci *b* ET 328: u účtu kód transakce z notifikace banky, bez něj číslo faktury nebo přijatého dokladu, u hotovosti příjmový `PPD1/27…` nebo výdajový `VPD1/27…` pokladní doklad (číslo/dvojčíslí roku), u tržby z účtenky EET v hotovosti číslo účtenky (`EJ…`), u bankovního pohybu bez dokladu `B1…`. |
+| `doklad_id` | text | Vazba na vydanou fakturu, přijatý doklad nebo účtenku EET (`U…`). |
 | `popis` | text | Text zápisu (sloupec *c* ET 328). |
 | `smer` | text | `příjem` nebo `výdaj` (z pohledu pokladny nebo účtu). |
 | `castka` | částka (`1234,50`) | Částka, vždy kladná. |

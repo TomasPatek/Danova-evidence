@@ -22,7 +22,7 @@ import uvicorn
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from datetime import date, timedelta  # noqa: E402
+from datetime import date, datetime, timedelta  # noqa: E402
 from decimal import Decimal  # noqa: E402
 from typing import ClassVar  # noqa: E402
 
@@ -36,8 +36,10 @@ from app.invoices.pdf import render_pdf  # noqa: E402
 from app.invoices.service import DraftLine, InvoiceDraft, InvoiceService  # noqa: E402
 from app.jobs import ZAKAZKY_SCHEMA  # noqa: E402
 from app.main import create_app  # noqa: E402
+from app.receipts import ReceiptConfirmation, Receipts  # noqa: E402
 from app.received import Confirmation, ReceivedDocs  # noqa: E402
 from app.storage import Storage  # noqa: E402
+from scripts.make_eet_fixtures import Item, Receipt, receipt_pdf  # noqa: E402
 
 DEMO_DIR = ROOT / "scripts" / "demo-data"
 DEMO_PASSWORD = "demo-heslo-1234"
@@ -194,6 +196,44 @@ def seed(settings: Settings, today: date | None = None) -> None:
     )
     docs.upload((samples / "faktura-sloupce.pdf").read_bytes(), today=today)
     docs.upload((samples / "faktura.isdoc").read_bytes(), today=today)
+
+    # EET receipts from MOJE eet (fictional): one paid in cash, one waiting for review.
+    receipts = Receipts(storage, cfg)
+    sold = today - timedelta(days=5)
+    cash = receipts.take(
+        receipt_pdf(
+            Receipt(
+                cislo=f"EJ100200_00001/{sold.year}",
+                cas=datetime(sold.year, sold.month, sold.day, 14, 20, 5),
+                jednotka="100200",
+                items=[Item("Oprava zásuvky v kuchyni", "650,00", "1", "650,00")],
+                celkem="650,00",
+                pok="5f0c3a1e-7b2d-4e8f-9a61-0c2d3e4f5a6b-01",
+            )
+        )
+    )
+    assert cash is not None  # noqa: S101
+    receipts.confirm(
+        cash.record["id"],
+        ReceiptConfirmation("hotovost", kontakt_id="K0001"),
+        today=today,
+    )
+    queued = today - timedelta(days=1)
+    receipts.take(
+        receipt_pdf(
+            Receipt(
+                cislo=f"EJ100200_00002/{queued.year}",
+                cas=datetime(queued.year, queued.month, queued.day, 9, 41, 37),
+                jednotka="100200",
+                items=[
+                    Item("Výměna jističe", "420,00", "1", "420,00"),
+                    Item("Práce technika", "450,00", "2", "900,00"),
+                ],
+                celkem="1 320,00",
+                pok="9e8d7c6b-5a49-4382-a716-0f1e2d3c4b5a-02",
+            )
+        )
+    )
 
     # Bank notifications (anonymized Air Bank samples) waiting for matching.
     book = BankBook(storage, cfg)

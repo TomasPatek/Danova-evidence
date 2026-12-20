@@ -534,18 +534,23 @@ class InvoiceService:
         kod_transakce: str = "",
         amount: Decimal | None = None,
         attachment: bytes | None = None,
+        cislo_dokladu: str = "",
     ) -> Record:
         """Record a payment and write it into the cash book (from its start date on).
 
         Without ``amount`` the rest of the invoice is paid. A smaller amount is a partial
         payment (the invoice stays open), a larger one an overpayment (cash basis: the
         cash book gets what really arrived). ``attachment`` is a photo or scan of the
-        document (e.g. the cash receipt) attached to the cash book entry.
+        document (e.g. the cash receipt) attached to the cash book entry. ``cislo_dokladu``
+        is the number of the payment's own document (an EET receipt): the cash book row
+        gets it instead of a PPD voucher number.
         """
         # One payment at a time: two at once (double click, bank match while the mail
         # poller matches) would both see the same remaining amount.
         with file_lock(self._table_for(cislo).path.with_name("platby")):
-            return self._mark_paid(cislo, when, today, method, kod_transakce, amount, attachment)
+            return self._mark_paid(
+                cislo, when, today, method, kod_transakce, amount, attachment, cislo_dokladu
+            )
 
     def _mark_paid(
         self,
@@ -556,6 +561,7 @@ class InvoiceService:
         kod_transakce: str,
         amount: Decimal | None,
         attachment: bytes | None,
+        cislo_dokladu: str = "",
     ) -> Record:
         invoice = self._require(cislo)
         if invoice["stav"] not in OPEN_STATES:
@@ -594,6 +600,8 @@ class InvoiceService:
                         doklad_id=cislo,
                         zakazka_id=invoice["zakazka_id"],
                         kod_transakce=kod_transakce,
+                        cislo_dokladu=cislo_dokladu,
+                        own_number=bool(cislo_dokladu),
                     )
                 )
                 if attachment is not None:

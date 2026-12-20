@@ -18,6 +18,7 @@ from app.jobs import ZAKAZKY_SCHEMA, is_running
 from app.journal import Journal
 from app.mail.fetch import MailProcessor
 from app.money import ZERO, sum_money
+from app.receipts import Receipts, ReceiptState
 from app.received import DocState, ReceivedDocs
 from app.storage import Record
 from app.web.branding import logo_path, theme_path
@@ -66,16 +67,22 @@ def _overview(request: Request, firma: FirmaConfig) -> dict[str, Any]:
     received = ReceivedDocs(request.app.state.storage, firma)
     docs = received.all()
     booked = [d for d in docs if d["stav"] != DocState.REVIEW]
+    receipts = Receipts(request.app.state.storage, firma).all()
     warn_jobs = [
         j
         for j in jobs
         if job_warnings(
-            j, svc_job(invoices, j["id"]), [d for d in booked if d["zakazka_id"] == j["id"]]
+            j,
+            svc_job(invoices, j["id"]),
+            [d for d in booked if d["zakazka_id"] == j["id"]],
+            [r for r in receipts if r["zakazka_id"] == j["id"]],
         )
     ]
     journal = Journal(request.app.state.storage, firma)
     report = journal.et_report(today.year) if journal.ready else None
     return {
+        "receipt_queue": sum(1 for r in receipts if r["stav"] == ReceiptState.REVIEW),
+        "receipt_waiting": sum(1 for r in receipts if r["stav"] == ReceiptState.WAITING),
         # Partial payments are already in the cash book: only the rest is owed.
         "unpaid_sum": sum_money(
             max(i["castka"] - paid.get(i["cislo"], ZERO), ZERO) for i in unpaid

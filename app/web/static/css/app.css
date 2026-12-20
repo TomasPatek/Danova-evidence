@@ -253,6 +253,10 @@ form.inline-filter { margin: 0; }
 .upload input[type=file] { font: inherit; }
 .badge-doc-ke-kontrole { color: var(--warn-text); background: var(--warn-bg); border-color: currentColor; }
 .badge-doc-uhrazen { color: var(--ok-text); border-color: currentColor; }
+.badge-receipt-ke-kontrole { color: var(--warn-text); background: var(--warn-bg); border-color: currentColor; }
+.badge-receipt-uhrazena { color: var(--ok-text); border-color: currentColor; }
+.code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; overflow-wrap: anywhere; }
+.receipt-items li { padding: .15rem 0; overflow-wrap: anywhere; }
 .stats .big { font-size: 1.4rem; }
 button.danger-link { color: var(--danger); font-size: .85rem; }
 .et-wrap { background: var(--surface); }

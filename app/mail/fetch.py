@@ -3,7 +3,9 @@
 * Bank notification -> bank movement, automatic matching -> moved to "Zpracováno".
 * Bank's balance message -> stored for the monthly balance check -> "Zpracováno".
 * Message with a PDF, photo or ISDOC attachment -> received documents "ke kontrole"
-  -> moved to "Zpracováno". A PDF is also found when the mail client puts it inline or
+  -> moved to "Zpracováno". A receipt issued in MOJE eet with the user's IČO becomes an
+  EET receipt "ke kontrole" in Příjmy instead; one already recorded (same POK, number or
+  file) is skipped and counted. A PDF is also found when the mail client puts it inline or
   nests it (Apple Mail forwards), images only when they are real attachments.
 * Anything else stays in the inbox for the user, is remembered, so it is not read
   again on the next run, and is listed as an unknown mail on the dashboard until the
@@ -30,7 +32,8 @@ from app.config import FirmaConfig, Settings
 from app.ingest.files import UploadError, detect
 from app.mail.dkim import DkimTemporaryError, signed_by
 from app.mail.imap import Mailbox, MailError
-from app.received import DocSource, ReceivedDocs
+from app.receipts import intake
+from app.received import DocSource
 from app.storage import Storage
 from app.storage.atomic import atomic_write_text, file_lock
 
@@ -50,6 +53,8 @@ class FetchResult:
     matched: int = 0
     balances: int = 0
     documents: int = 0
+    receipts: int = 0
+    duplicates: int = 0
     other: int = 0
     errors: list[str] = field(default_factory=list)
 
@@ -60,6 +65,8 @@ class FetchResult:
             "sparovano": self.matched,
             "zustatky": self.balances,
             "doklady": self.documents,
+            "uctenky": self.receipts,
+            "duplicitni_uctenky": self.duplicates,
             "ostatni": self.other,
             "chyby": self.errors,
         }
@@ -268,8 +275,7 @@ class MailProcessor:
             if book.auto_match(record)["stav"] == MatchState.MATCHED:
                 result.matched += 1
             return True
-        docs = ReceivedDocs(self.storage, self.firma)
-        created = 0
+        handled = 0
         for data in self._documents(msg):
             if len(data) > self.settings.max_upload_bytes:
                 continue
@@ -277,7 +283,13 @@ class MailProcessor:
                 detect(data)
             except UploadError:
                 continue
-            docs.upload(data, DocSource.EMAIL)
-            created += 1
-        result.documents += created
-        return created > 0
+            got = intake(self.storage, self.firma, data, DocSource.EMAIL)
+            handled += 1
+            if got.duplicate:
+                log.info("EET receipt already recorded (%s), skipped", got.reason)
+                result.duplicates += 1
+            elif got.kind == "uctenka":
+                result.receipts += 1
+            else:
+                result.documents += 1
+        return handled > 0

@@ -1,0 +1,9 @@
+{# Upload of receipt PDFs from MOJE eet. Needs `accept`. #}
+<form method="post" action="/uctenky/nahrat" enctype="multipart/form-data" class="receipt-upload">
+  <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+  <label>Nahrát účtenky z MOJE eet (PDF, i více najednou)
+    <input type="file" name="soubory" accept="{{ accept }}" multiple required>
+  </label>
+  <button type="submit" class="primary">Nahrát účtenky</button>
+</form>
+<p class="muted">Účtenku můžete také přeposlat e-mailem do schránky aplikace. Zákonnou evidenci tržby provádí MOJE eet; aplikace účtenku jen převezme do evidence.</p>

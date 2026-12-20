@@ -33,6 +33,7 @@
       <dt>Notifikace banky</dt><dd>{{ last.notifikace }} (spárováno {{ last.sparovano }})</dd>
       {% if last.zustatky %}<dt>Zůstatky ke kontrole</dt><dd>{{ last.zustatky }}</dd>{% endif %}
       <dt>Doklady z příloh</dt><dd>{{ last.doklady }}</dd>
+      {% if last.uctenky or last.duplicitni_uctenky %}<dt>Účtenky EET</dt><dd>{{ last.uctenky or 0 }}{% if last.duplicitni_uctenky %} (už v evidenci, přeskočeno: {{ last.duplicitni_uctenky }}){% endif %}</dd>{% endif %}
       <dt>Ostatní zprávy</dt><dd>{{ last.ostatni }} (zůstaly ve schránce)</dd>
     </dl>
     {% for e in last.chyby %}<p class="warn">{{ e }}</p>{% endfor %}
@@ -44,7 +45,7 @@
   <h2>Co se se zprávami děje</h2>
   <ul>
     <li><strong>Notifikace banky</strong> (Air Bank): pohyb se uloží do <a href="/banka">Banky</a> a když sedí variabilní symbol a částka, rovnou se spáruje a zapíše do deníku.</li>
-    <li><strong>Zpráva s PDF, fotkou nebo ISDOC v příloze</strong> (PDF i vložené do textu nebo v přeposlané zprávě): doklad se přečte a čeká v <a href="/doklady?filtr=kontrola">Ke kontrole</a>.</li>
+    <li><strong>Zpráva s PDF, fotkou nebo ISDOC v příloze</strong> (PDF i vložené do textu nebo v přeposlané zprávě): doklad se přečte a čeká v <a href="/doklady?filtr=kontrola">Ke kontrole</a>. Účtenka z MOJE eet s vaším IČO čeká v <a href="/uctenky?filtr=kontrola">Příjmy → Účtenky EET</a>; účtenku, která už v evidenci je, aplikace přeskočí.</li>
     <li>Obě se pak přesunou do složky „{{ s.imap_done_folder }}“. <strong>Ostatní zprávy</strong> zůstanou ve schránce a na Přehledu se ukáže varování, dokud ho nepotvrdíte.</li>
   </ul>
 </section>

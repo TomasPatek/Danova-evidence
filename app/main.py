@@ -35,6 +35,7 @@ from app.web import (
     routes_jobs,
     routes_journal,
     routes_main,
+    routes_receipts,
     routes_received,
     routes_reports,
     routes_wizard,
@@ -140,6 +141,7 @@ def create_app(
     app.include_router(routes_jobs.router)
     app.include_router(routes_invoices.router)
     app.include_router(routes_received.router)
+    app.include_router(routes_receipts.router)
     app.include_router(routes_journal.router)
     app.include_router(routes_bank.router)
     app.include_router(routes_reports.router)

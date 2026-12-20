@@ -1,0 +1,17 @@
+{# Receipts table. Needs `rows`. #}
+<div class="table-wrap">
+<table class="list cards receipts">
+  <thead><tr><th>Účtenka</th><th>Položky</th><th class="hide-mobile">Datum</th><th class="num">Částka</th><th>Stav</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr id="{{ r.id }}">
+      <td class="c-title"><a href="/uctenky/{{ r.id }}">{{ r.cislo }}</a> <span class="muted">{{ r.id }}</span></td>
+      <td class="c-wide">{{ receipt_summary(r) }}{% if r.zpusob_uhrady %}<br><span class="muted">{{ "hotově" if r.zpusob_uhrady == "hotovost" else r.zpusob_uhrady }}{% if r.faktura %} · faktura {{ r.faktura }}{% endif %}</span>{% endif %}</td>
+      <td class="hide-mobile c-meta" data-label="Datum">{{ r.datum | cz_date }} {{ r.cas[:5] }}</td>
+      <td class="num c-amount">{% if r.castka is not none %}{{ r.castka | czk }}{% else %}—{% endif %}</td>
+      <td class="c-corner"><span class="badge badge-receipt-{{ r.stav | replace(' ', '-') }}">{{ r.stav }}</span>{% if not r.pok %}<br><span class="badge">bez POK</span>{% endif %}{% if r.castka is not none and r.castka < 0 %}<br><span class="badge">storno</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>

@@ -6,6 +6,7 @@
   <a class="button" href="/doklady/novy">Zadat ručně</a>
 </div>
 {% include "_errors.html" %}
+{% include "_notices.html" %}
 <section class="card photo" id="foto">
   <form method="post" action="/doklady/nahrat" enctype="multipart/form-data" data-autosubmit>
     <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
@@ -26,7 +27,8 @@
     <button type="submit" class="primary">Nahrát a přečíst</button>
   </form>
   <p class="muted">Doklady se čtou jen tady na serveru, nikam se neposílají. Přečtené údaje
-  zkontrolujete ve frontě <em>Ke kontrole</em>.</p>
+  zkontrolujete ve frontě <em>Ke kontrole</em>. Vaše vlastní účtenka z MOJE eet se pozná sama
+  a čeká v <a href="/uctenky?filtr=kontrola">Příjmech</a>.</p>
 </section>
 <nav class="tabs" aria-label="Filtr">
   <a href="/doklady?filtr=kontrola" class="{{ 'current' if filtr == 'kontrola' }}">Ke kontrole <span class="badge">{{ queue_count }}</span></a>

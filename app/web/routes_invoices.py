@@ -42,9 +42,11 @@ from app.money import (
     parse_user_decimal,
     sum_money,
 )
+from app.receipts import Receipts, ReceiptState
 from app.storage import LockedYearError, Record
 from app.web.forms import EMAIL_RE, error_status, parse_date, parse_year, read_upload
 from app.web.routes_contacts import contact_choices
+from app.web.routes_receipts import ACCEPT_PDF
 from app.web.security import verify_csrf
 from app.web.templating import render
 
@@ -271,9 +273,16 @@ def invoice_list(request: Request, rok: str = "", stav: str = "") -> Response:
     contacts = {c["id"]: c for c in request.app.state.storage.table(KONTAKTY_SCHEMA).all()}
     today = date.today()
     active = [r for r in rows if r["stav"] != InvoiceState.CANCELLED]
+    receipts = Receipts(request.app.state.storage, svc.firma).all()
+    receipt_rows = [r for r in receipts if r["datum"].year == year]
+    receipt_rows.sort(key=lambda r: (r["datum"], r["cas"], r["id"]), reverse=True)
     return render(
         request,
         "faktury/seznam.html",
+        receipts=receipt_rows,
+        receipt_queue=sum(1 for r in receipts if r["stav"] == ReceiptState.REVIEW),
+        receipt_waiting=sum(1 for r in receipts if r["stav"] == ReceiptState.WAITING),
+        accept=ACCEPT_PDF,
         rows=rows,
         contacts=contacts,
         years=years,

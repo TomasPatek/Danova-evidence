@@ -1,0 +1,19 @@
+{
+  "cislo": "EJ100200_00004/2027",
+  "ico": "99999994",
+  "datum": "2027-01-15",
+  "cas": "10:31:12",
+  "evidencni_jednotka": "100200",
+  "pokladna": "MOJE EET",
+  "polozky": [
+    {
+      "nazev": "Oprava pračky",
+      "cena_mj": "850.00",
+      "pocet": "-1",
+      "cena": "-850.00"
+    }
+  ],
+  "castka": "-850.00",
+  "pok": "7c6b5a49-3827-4615-a4b3-c2d1e0f9a8b7-04",
+  "warnings": []
+}

@@ -26,6 +26,7 @@ from app.invoices.service import DraftLine, InvoiceDraft
 from app.jobs import ZAKAZKY_SCHEMA
 from app.journal import Journal, PaymentMethod
 from app.money import amount_error, parse_user_amount
+from app.receipts import intake
 from app.received import (
     OWN_INVOICE_TYPE,
     Confirmation,
@@ -46,6 +47,7 @@ from app.web.forms import (
     parse_date,
     parse_year,
 )
+from app.web.routes_receipts import duplicate_notice, new_notice
 from app.web.security import verify_csrf
 from app.web.templating import render
 
@@ -173,6 +175,8 @@ async def doc_upload(request: Request) -> Response:
     limit = request.app.state.settings.max_upload_bytes
     docs = _docs(request)
     created: list[str] = []
+    receipts: list[str] = []
+    notices: list[dict[str, str]] = []
     errors = over_file_limit([f.filename or "soubor" for f in files])
     for f in files[:MAX_UPLOAD_FILES]:
         data = await f.read(limit + 1)
@@ -181,12 +185,23 @@ async def doc_upload(request: Request) -> Response:
             errors.append(f"{name}: soubor je větší než {limit // (1024 * 1024)} MB.")
             continue
         try:
-            created.append(docs.upload(data, source)["id"])
+            got = intake(request.app.state.storage, docs.firma, data, source)
         except (UploadError, LockedYearError) as exc:
             errors.append(f"{name}: {exc}")
-    log.info("Uploaded %d received documents", len(created))
-    if errors:
-        return _list_with_errors(request, errors, uploaded=len(created))
+            continue
+        # Your own receipt from MOJE eet is income: it waits in Příjmy, not here.
+        if got.duplicate:
+            notices.append(duplicate_notice(name, got.record, got.reason))
+        elif got.kind == "uctenka":
+            receipts.append(got.record["id"])
+            notices.append(new_notice(name, got.record))
+        else:
+            created.append(got.record["id"])
+    log.info("Uploaded %d received documents, %d EET receipts", len(created), len(receipts))
+    if not errors and not created and len(receipts) == 1 and len(notices) == 1:
+        return RedirectResponse(f"/uctenky/{receipts[0]}", status_code=303)
+    if errors or notices:
+        return _list_with_errors(request, errors, uploaded=len(created), notices=notices)
     target = f"/doklady/{created[0]}" if len(created) == 1 else "/doklady?filtr=kontrola"
     if request.headers.get("HX-Request"):
         # Photo form submitted by HTMX: let the browser load the review page.
@@ -203,13 +218,19 @@ def _queue_duplicates(docs: ReceivedDocs, rows: list[Record]) -> dict[str, list[
     return out
 
 
-def _list_with_errors(request: Request, errors: list[str], uploaded: int = 0) -> Response:
+def _list_with_errors(
+    request: Request,
+    errors: list[str],
+    uploaded: int = 0,
+    notices: list[dict[str, str]] | None = None,
+) -> Response:
     docs = _docs(request)
     rows = docs.queue()
     return render(
         request,
         "doklady/seznam.html",
-        status_code=400,
+        status_code=400 if errors else 200,
+        notices=notices or [],
         rows=rows,
         duplicates=_queue_duplicates(docs, rows),
         queue_count=len(rows),

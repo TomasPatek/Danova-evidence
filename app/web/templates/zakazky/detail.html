@@ -63,10 +63,11 @@
       <dl class="facts">
         <dt>Fakturováno</dt><dd>{{ totals.fakturovano | czk }}</dd>
         <dt>Uhrazeno</dt><dd>{{ totals.uhrazeno | czk }}</dd>
+        {% if receipts %}<dt>Tržby z účtenek EET</dt><dd>{{ totals.trzby | czk }}</dd>{% endif %}
         <dt>Přímé náklady</dt><dd>{{ totals.naklady | czk }}</dd>
         <dt>Rozdíl</dt><dd><strong class="{{ 'warn' if totals.rozdil < 0 }}">{{ totals.rozdil | czk }}</strong></dd>
       </dl>
-      <p class="muted">Rozdíl = vyfakturováno bez storen minus přijaté doklady přiřazené k zakázce a výdaje zapsané k zakázce přímo v deníku (u zaplacených skutečně zaplacená částka z deníku; doklad navazující na jinou platbu se nepočítá podruhé).</p>
+      <p class="muted">Rozdíl = vyfakturováno bez storen plus tržby z účtenek EET, které nejsou úhradou faktury, minus přijaté doklady přiřazené k zakázce a výdaje zapsané k zakázce přímo v deníku (u zaplacených skutečně zaplacená částka z deníku; doklad navazující na jinou platbu se nepočítá podruhé).</p>
     </section>
     <section class="card" id="platby">
       <h2>Platby</h2>
@@ -88,7 +89,7 @@
         <dt>Přijato</dt><dd>{{ payments.prijato | czk }}</dd>
         <dt>Zaplaceno</dt><dd>{{ payments.zaplaceno | czk }}</dd>
       </dl>
-      <p class="muted">Úhrady faktur a přijatých dokladů zakázky z peněžního deníku, každá částečná úhrada zvlášť. Úhradu zadáte u faktury, u dokladu nebo v deníku.</p>
+      <p class="muted">Úhrady faktur, účtenek EET a přijatých dokladů zakázky z peněžního deníku, každá částečná úhrada zvlášť. Úhradu zadáte u faktury, u účtenky, u dokladu nebo v deníku.</p>
       {% else %}<p class="muted">Zatím žádná platba. Objeví se tu úhrady faktur a přijatých dokladů zakázky z peněžního deníku.</p>{% endif %}
     </section>
     <section class="card">
@@ -105,6 +106,14 @@
       </ul>
       {% endif %}
     </section>
+    {% if receipts %}
+    <section class="card">
+      <h2>Účtenky EET</h2>
+      <ul class="plain">
+        {% for r in receipts %}<li><a href="/uctenky/{{ r.id }}">{{ r.cislo }}</a> · {{ r.datum | cz_date }} · {{ receipt_summary(r, 60) }} · {{ r.castka | czk }} <span class="badge badge-receipt-{{ r.stav | replace(' ', '-') }}">{{ r.stav }}</span>{% if r.faktura %} <span class="muted">(úhrada faktury {{ r.faktura }})</span>{% endif %}</li>{% endfor %}
+      </ul>
+    </section>
+    {% endif %}
     <section class="card">
       <h2>Faktury</h2>
       {% if invoices %}

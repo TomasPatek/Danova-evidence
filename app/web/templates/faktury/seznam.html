@@ -41,4 +41,18 @@
 {% else %}
 <p class="empty">Žádné faktury. Novou vystavíte tlačítkem „Nová faktura“.</p>
 {% endif %}
+<section class="card receipts-section" id="uctenky">
+  <h2>Účtenky EET {{ year }}</h2>
+  {% include "uctenky/_nahrat.html" %}
+  <nav class="tabs" aria-label="Účtenky">
+    <a href="/uctenky?filtr=kontrola">Ke kontrole <span class="badge">{{ receipt_queue }}</span></a>
+    <a href="/uctenky?filtr=cekajici">Čeká na platbu <span class="badge">{{ receipt_waiting }}</span></a>
+    <a href="/uctenky?rok={{ year }}">Všechny účtenky</a>
+  </nav>
+  {% if receipts %}
+  {% with rows=receipts %}{% include "uctenky/_tabulka.html" %}{% endwith %}
+  {% else %}
+  <p class="muted">V roce {{ year }} zatím žádné účtenky.</p>
+  {% endif %}
+</section>
 {% endblock %}

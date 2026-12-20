@@ -31,11 +31,13 @@ def valid_year(year: object) -> bool:
 
 LOCK_MARKER = ".uzamceno"
 
-# In a locked year these columns may still change: an invoice or a document from that
-# year can be paid (or sent) later. Everything else in the year is read-only.
+# In a locked year these columns may still change: an invoice, a document or an EET
+# receipt from that year can be paid (or sent) later. Everything else in the year is read-only.
 LOCK_EXEMPT: dict[str, frozenset[str]] = {
     "faktury-vydane.csv": frozenset({"stav", "datum_uhrady", "datum_odeslani"}),
     "doklady-prijate.csv": frozenset({"stav", "datum_uhrady", "zpusob_uhrady"}),
+    # A QR or card receipt from the end of a year is paid (matched in the bank) next year.
+    "uctenky.csv": frozenset({"stav", "datum_uhrady", "denik_id"}),
 }
 
 

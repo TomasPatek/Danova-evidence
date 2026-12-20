@@ -10,6 +10,7 @@ from app.invoices.schemas import FAKTURY_SCHEMA, POLOZKY_SCHEMA
 from app.job_photos import FOTKY_SCHEMA
 from app.jobs import ZAKAZKY_SCHEMA
 from app.journal import DENIK_SCHEMA
+from app.receipts import UCTENKY_SCHEMA
 from app.received import DOKLADY_SCHEMA
 from app.storage.audit import AUDIT_SCHEMA
 from app.storage.csvformat import TableSchema
@@ -22,6 +23,7 @@ ALL_SCHEMAS: tuple[TableSchema, ...] = (
     FAKTURY_SCHEMA,
     POLOZKY_SCHEMA,
     DOKLADY_SCHEMA,
+    UCTENKY_SCHEMA,
     DENIK_SCHEMA,
     BANKA_SCHEMA,
     ZUSTATKY_SCHEMA,

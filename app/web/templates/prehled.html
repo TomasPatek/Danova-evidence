@@ -35,7 +35,9 @@
       <dt>Vyfakturováno</dt><dd>{{ invoiced_year | czk }}</dd>
       <dt>Uhrazeno</dt><dd>{{ paid_year | czk }}</dd>
     </dl>
-    <p><a href="/faktury">Všechny faktury</a></p>
+    {% if receipt_queue %}<p><a class="button primary" href="/uctenky?filtr=kontrola">Účtenky EET ke kontrole: {{ receipt_queue }}</a></p>{% endif %}
+    {% if receipt_waiting %}<p><a href="/uctenky?filtr=cekajici">Účtenky čekající na platbu z banky: {{ receipt_waiting }}</a></p>{% endif %}
+    <p><a href="/faktury">Všechny faktury</a> · <a href="/faktury#uctenky">Účtenky EET</a></p>
   </section>
   <section class="card">
     <h2>Zakázky</h2>

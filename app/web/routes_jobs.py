@@ -29,6 +29,7 @@ from app.jobs import (
 )
 from app.journal import TRANSIT_EXPENSE, TRANSIT_INCOME, Journal
 from app.money import format_display_amount, sum_money
+from app.receipts import Receipts, ReceiptState, summary
 from app.received import ReceivedDocs
 from app.storage import CsvTable, Record
 from app.tax.categories import Direction
@@ -54,11 +55,15 @@ MATERIAL_COLUMNS = (15, 16)
 
 
 def job_warnings(
-    job: Record, invoices: list[Record], docs: list[Record] | None = None
+    job: Record,
+    invoices: list[Record],
+    docs: list[Record] | None = None,
+    receipts: list[Record] | None = None,
 ) -> list[str]:
     active = [i for i in invoices if i["stav"] != InvoiceState.CANCELLED]
     warnings = []
-    if work_state(job) == JobState.DONE and not active:
+    # A job paid on the spot with an EET receipt needs no invoice.
+    if work_state(job) == JobState.DONE and not active and not job_sales(receipts or []):
         warnings.append("Zakázka je dokončená, ale nemá fakturu.")
     if active and docs:
         last = max(i["datum_vystaveni"] for i in active)
@@ -85,6 +90,18 @@ def own_costs(docs: list[Record]) -> list[Record]:
     only supports the first document's payment, so counting it would double the cost.
     """
     return [d for d in docs if not d["navazuje_na"]]
+
+
+def job_sales(receipts: list[Record]) -> list[Record]:
+    """Confirmed EET receipts that are sales of their own (not a payment of an invoice)."""
+    return [
+        r
+        for r in receipts
+        if r["stav"] != ReceiptState.REVIEW
+        and not r["faktura"]
+        and r["castka"] is not None
+        and r["castka"] > 0
+    ]
 
 
 def paid_amounts(journal: Journal, docs: list[Record]) -> dict[str, Decimal]:
@@ -114,9 +131,13 @@ def direct_costs(journal: Journal, job_id: str) -> list[Record]:
 
 
 def job_payments(
-    journal: Journal, invoices: list[Record], docs: list[Record], customer: str
+    journal: Journal,
+    invoices: list[Record],
+    docs: list[Record],
+    customer: str,
+    receipts: list[Record] | None = None,
 ) -> dict[str, Any]:
-    """Every cash book payment of the job's invoices and received documents.
+    """Every cash book payment of the job's invoices, EET receipts and received documents.
 
     Each partial payment is a row of its own. Read only: payments are entered at the
     invoice, the document or in the cash book.
@@ -137,6 +158,13 @@ def job_payments(
             "href": f"/doklady/{d['id']}",
             "counterparty": d["dodavatel_nazev"],
         }
+    for r in receipts or []:
+        targets[r["id"]] = {
+            "label": f"Účtenka {r['cislo']}",
+            "detail": summary(r, 60),
+            "href": f"/uctenky/{r['id']}",
+            "counterparty": customer,
+        }
     rows: list[dict[str, Any]] = []
     for year in journal.years():
         for entry in journal.entries(year):
@@ -154,10 +182,12 @@ def job_totals(
     paid_docs: Mapping[str, Decimal] | None = None,
     entries: list[Record] | None = None,
     paid_invoices: Mapping[str, Decimal] | None = None,
+    receipts: list[Record] | None = None,
 ) -> dict[str, Any]:
     active = [i for i in invoices if i["stav"] != InvoiceState.CANCELLED]
     paid = [i for i in active if i["stav"] == InvoiceState.PAID]
     invoiced = sum_money(i["castka"] for i in active)
+    sales = sum_money(r["castka"] for r in job_sales(receipts or []))
     paid_docs = paid_docs or {}
     costs = sum_money(paid_docs.get(d["id"], d["castka"]) for d in own_costs(docs or []))
     costs += sum_money(r["castka"] for r in entries or [])
@@ -170,8 +200,9 @@ def job_totals(
             for i in active
             if i["stav"] != InvoiceState.PAID
         ),
+        "trzby": sales,
         "naklady": costs,
-        "rozdil": invoiced - costs,
+        "rozdil": invoiced + sales - costs,
     }
 
 
@@ -229,15 +260,17 @@ def job_list(request: Request, stav: str = "") -> Response:
         jobs = [j for j in jobs if stav in (j["stav"], work_state(j).value)]
     jobs.sort(key=lambda j: j["id"], reverse=True)
     rows = []
+    all_receipts = _receipts(request).all()
     for j in jobs:
         inv = [i for i in invoices if i["zakazka_id"] == j["id"]]
         docs = [d for d in all_docs if d["zakazka_id"] == j["id"]]
+        sales = [r for r in all_receipts if r["zakazka_id"] == j["id"]]
         rows.append(
             {
                 "job": j,
                 "contact": contacts.get(j["kontakt_id"]),
                 "work": work_state(j),
-                "warnings": job_warnings(j, inv, docs),
+                "warnings": job_warnings(j, inv, docs, sales),
             }
         )
     return render(request, "zakazky/seznam.html", rows=rows, stav=stav, states=JobState)
@@ -293,6 +326,11 @@ def _get(request: Request, job_id: str) -> Record:
     return rec
 
 
+def _receipts(request: Request) -> Receipts:
+    firma = FirmaConfig.load(request.app.state.settings.firma_path)
+    return Receipts(request.app.state.storage, firma)
+
+
 def _received(request: Request) -> ReceivedDocs:
     firma = FirmaConfig.load(request.app.state.settings.firma_path)
     return ReceivedDocs(request.app.state.storage, firma)
@@ -308,6 +346,8 @@ def _detail(request: Request, job: Record, status_code: int = 200, **ctx: Any) -
     journal = Journal(request.app.state.storage, firma)
     paid_docs = paid_amounts(journal, docs)
     entries = direct_costs(journal, job["id"])
+    receipts = _receipts(request).for_job(job["id"])
+    receipts.sort(key=lambda r: (r["datum"], r["cas"]))
     photos = JobPhotos(request.app.state.storage)
     return render(
         request,
@@ -329,9 +369,13 @@ def _detail(request: Request, job: Record, status_code: int = 200, **ctx: Any) -
             paid_docs,
             entries,
             InvoiceService(request.app.state.storage, firma).paid_amounts(),
+            receipts,
         ),
-        warnings=job_warnings(job, invoices, docs),
-        payments=job_payments(journal, invoices, docs, contact["nazev"] if contact else ""),
+        warnings=job_warnings(job, invoices, docs, receipts),
+        payments=job_payments(
+            journal, invoices, docs, contact["nazev"] if contact else "", receipts
+        ),
+        receipts=receipts,
         photos=photos.for_job(job["id"]),
         max_photos=MAX_FILES,
         **ctx,

@@ -66,11 +66,15 @@ DENIK_SCHEMA = TableSchema(
                 "Číslo dokladu ve sloupci *b* ET 328: u účtu kód transakce z notifikace banky, "
                 "bez něj číslo faktury nebo přijatého dokladu, "
                 "u hotovosti příjmový `PPD1/27…` nebo výdajový `VPD1/27…` pokladní doklad "
-                "(číslo/dvojčíslí roku), "
+                "(číslo/dvojčíslí roku), u tržby z účtenky EET v hotovosti číslo účtenky "
+                "(`EJ…`), "
                 "u bankovního pohybu bez dokladu `B1…`."
             ),
         ),
-        Column("doklad_id", description="Vazba na vydanou fakturu nebo přijatý doklad."),
+        Column(
+            "doklad_id",
+            description="Vazba na vydanou fakturu, přijatý doklad nebo účtenku EET (`U…`).",
+        ),
         Column("popis", description="Text zápisu (sloupec *c* ET 328)."),
         Column("smer", description="`příjem` nebo `výdaj` (z pohledu pokladny nebo účtu)."),
         Column("castka", ColumnKind.MONEY, "Částka, vždy kladná."),
@@ -138,9 +142,18 @@ class EntryDraft:
     kod_transakce: str = ""
     # Number shown in column b instead of ``doklad_id`` (internal number of a received document).
     cislo_dokladu: str = ""
+    # ``cislo_dokladu`` is the document's own number also for a cash row (an EET receipt
+    # number instead of a PPD voucher); a bank row still prefers the transaction code.
+    own_number: bool = False
 
 
 _TRANSACTION_CODE_RE = re.compile(r"[\w./-]{1,40}")
+# Number of a receipt issued in MOJE eet (EET 2.0), e.g. ``EJ100200_00001/2027``.
+_RECEIPT_NUMBER_RE = re.compile(r"EJ[0-9]+_[0-9]+/[0-9]{4}")
+
+
+def is_receipt_number(text: object) -> bool:
+    return bool(_RECEIPT_NUMBER_RE.fullmatch(str(text or "")))
 
 
 @dataclass
@@ -310,7 +323,13 @@ class Journal:
 
     @staticmethod
     def _number(rows: list[Record], d: EntryDraft) -> str:
-        """Cash vouchers ``PPD1/27`` / ``VPD1/27`` per year; bank rows without document ``B1``."""
+        """Cash vouchers ``PPD1/27`` / ``VPD1/27`` per year; bank rows without document ``B1``.
+
+        A cash row of a document with its own number (``own_number``, an EET receipt) keeps
+        that number; the PPD/VPD series of the other rows is not affected.
+        """
+        if d.ucet is Account.CASH and d.own_number and d.cislo_dokladu.strip():
+            return d.cislo_dokladu.strip()
         if d.ucet is Account.CASH:
             prefix = "PPD" if d.smer == Direction.INCOME else "VPD"
             suffix = f"/{d.datum.year % 100:02d}"
@@ -417,6 +436,8 @@ class Journal:
         entry = self.get(entry_id)
         if entry["ucet"] != Account.CASH:
             raise JournalError("Číslo pokladního dokladu jde opravit jen u zápisu v pokladně.")
+        if is_receipt_number(entry["cislo_dokladu"]):
+            raise JournalError("Zápis z účtenky EET má jako číslo dokladu číslo účtenky.")
         income = entry["smer"] == Direction.INCOME
         prefix = "PPD" if income else "VPD"
         year = entry["datum_uhrady"].year % 100

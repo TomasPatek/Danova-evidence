@@ -20,6 +20,7 @@ from app.mail.dkim import DkimTemporaryError, signed_by
 from app.mail.fetch import MailProcessor
 from app.mail.imap import ImapMailbox, MailError, RawMessage
 from app.mail.scheduler import start_scheduler
+from app.receipts import Receipts
 from app.received import ReceivedDocs
 from app.storage import Storage
 from tests import dkim_helper
@@ -490,3 +491,35 @@ def test_same_attachment_twice_waits_as_duplicate(
     first, second = sorted(docs.queue(), key=lambda d: d["id"])
     assert [d.doc["id"] for d in docs.duplicates(second)] == [first["id"]]
     assert second["navazuje_na"] == ""
+
+
+def receipt_mail(n: int, subject: str = "Účtenka") -> bytes:
+    """A receipt from MOJE eet forwarded to the app's mailbox."""
+    msg = EmailMessage()
+    msg["From"] = "jana@example.cz"
+    msg["Subject"] = subject
+    msg["Message-ID"] = f"<uctenka-{n}@example.cz>"
+    msg.set_content("Účtenka z MOJE eet.")
+    msg.add_attachment(
+        (Path(__file__).parents[1] / "fixtures" / "eet" / "uctenka-hotove.pdf").read_bytes(),
+        maintype="application",
+        subtype="pdf",
+        filename="doklad_EJ100200_00001-2027.pdf",
+    )
+    return msg.as_bytes()
+
+
+def test_eet_receipt_goes_to_receipts_and_duplicate_is_skipped(
+    processor: MailProcessor, storage: Storage, firma: FirmaConfig
+) -> None:
+    box = FakeMailbox([receipt_mail(1), receipt_mail(2, "Fwd: Účtenka")])
+    result = processor.run(box)
+    assert (result.receipts, result.duplicates, result.documents, result.other) == (1, 1, 0, 0)
+    # Both mails are done: the second only carried a receipt already recorded.
+    assert box.moved == {"Zpracováno": ["1", "2"]}
+    (rec,) = Receipts(storage, firma).queue()
+    assert rec["zdroj"] == "e-mail" and rec["cislo"] == "EJ100200_00001/2027"
+    # Never taken for the user's own invoice in Výdaje.
+    assert ReceivedDocs(storage, firma).all() == []
+    last = processor.state()["posledni_beh"]
+    assert (last["uctenky"], last["duplicitni_uctenky"], last["doklady"]) == (1, 1, 0)

@@ -3,8 +3,8 @@
 ## K čemu slouží
 
 Návod nainstaluje Daňovou evidenci na domácí server s Linuxem. Aplikace pak běží nepřetržitě
-a otevřete ji z počítače i z iPhonu, ale **jen v lokální síti**. Z internetu dostupná není
-a nemá být.
+a otevřete ji z počítače i z iPhonu, ale **jen v lokální síti**. Z internetu dostupná není;
+kdo ji potřebuje na veřejné adrese, najde postup v návodu [Přístup z internetu](verejny-web.md).
 
 ## Co je potřeba předem
 

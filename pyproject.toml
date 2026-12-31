@@ -24,6 +24,7 @@ dependencies = [
     "apscheduler>=3.11.3",
     "dkimpy>=1.1",
     "dnspython>=2.6",
+    "webauthn>=2.2",
 ]
 
 [dependency-groups]

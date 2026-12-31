@@ -23,3 +23,6 @@ Opravy vycházejí pro poslední vydanou verzi.
 Aplikace je určená jen pro lokální síť, ale chová se, jako by v síti mohl být kdokoli:
 přihlášení na všech stránkách, ochrana CSRF, omezení pokusů o přihlášení, kontrola nahrávaných
 souborů a kontejner bez oprávnění roota se zapisovatelnými jen složkami `/data` a `/config`.
+
+Provoz na veřejné adrese je volitelný a vyžaduje HTTPS a přístupový klíč (passkey); po přidání
+prvního klíče se přihlášení heslem vypne. Viz [přístup z internetu](docs/verejny-web.md).

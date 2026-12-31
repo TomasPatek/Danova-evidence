@@ -24,6 +24,7 @@ from app.config import ConfigError, FirmaConfig, Settings
 from app.mail.imap import ImapMailbox
 from app.mail.scheduler import MailboxFactory, start_scheduler
 from app.mail.smtp import MailSender, SmtpSender
+from app.passkeys import Passkeys, PasskeyStore
 from app.received import backfill_internal_numbers
 from app.storage import InvalidYearError, LockedYearError, Storage
 from app.updates import Fetcher, fetch_latest_release
@@ -36,6 +37,7 @@ from app.web import (
     routes_jobs,
     routes_journal,
     routes_main,
+    routes_passkeys,
     routes_receipts,
     routes_received,
     routes_reports,
@@ -100,6 +102,7 @@ def create_app(
     app.state.settings = settings
     app.state.storage = Storage(settings.data_dir)
     app.state.passwords = PasswordStore(settings.auth_path)
+    app.state.passkeys = Passkeys(PasskeyStore(settings.passkeys_path), settings.public_url)
     app.state.throttle = LoginThrottle()
     # Ten wrong setup codes block further attempts for 15 minutes (the code is short).
     app.state.setup_throttle = LoginThrottle(
@@ -142,6 +145,7 @@ def create_app(
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.include_router(routes_auth.router)
+    app.include_router(routes_passkeys.router)
     app.include_router(routes_wizard.router)
     app.include_router(routes_contacts.router)
     app.include_router(routes_jobs.router)

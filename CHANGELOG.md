@@ -7,6 +7,12 @@ postup pak popisují poznámky k vydání.
 
 ## [Nevydáno]
 
+### Přidáno
+
+- Přihlášení přístupovým klíčem (passkey) pro provoz na veřejné adrese (`PUBLIC_URL`).
+  Po přidání prvního klíče se přihlášení heslem vypne. Návod
+  [Přístup z internetu](docs/verejny-web.md).
+
 ## [2.0.0] - 2026-12-20
 
 Velké vydání: přejmenované menu (*Příjmy* a *Výdaje*), účtenky EET z MOJE eet, interní číslování

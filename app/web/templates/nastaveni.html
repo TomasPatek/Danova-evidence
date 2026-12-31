@@ -61,6 +61,33 @@
     <p class="muted">Aplikace se jednou denně zeptá GitHubu na poslední vydanou verzi. Neposílá žádná data z evidence a sama se neaktualizuje.</p>
     {% endif %}
   </section>
+  {% if passkey_enabled or passkeys %}
+  <section class="card" id="passkey">
+    <h2>Přístupové klíče (passkey)</h2>
+    {% if passkeys %}
+    <p class="muted">Přihlášení heslem je vypnuté. Mějte klíče aspoň na dvou zařízeních, ať se dostanete dovnitř i po ztrátě jednoho.</p>
+    {% for p in passkeys %}
+    <form method="post" action="/nastaveni/passkey/smazat" class="inline-form" data-confirm="{% if passkeys | length == 1 %}Odebrat poslední klíč? Přihlašovat se pak půjde znovu jen heslem.{% else %}Odebrat tento klíč? Zařízení se s ním už nepřihlásí.{% endif %}">
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+      <input type="hidden" name="id" value="{{ p.id }}">
+      <span>{{ p.name }} <span class="muted">({{ p.created }})</span></span>
+      <button type="submit" class="danger">Odebrat</button>
+    </form>
+    {% endfor %}
+    {% else %}
+    <p class="warn">Aplikace je na internetu a chrání ji jen heslo. Přidejte přístupový klíč; přihlášení heslem se tím vypne.</p>
+    {% endif %}
+    {% if passkey_enabled %}
+    <form method="post" action="/nastaveni" class="inline-form" data-passkey="registrace" data-url="/nastaveni/passkey">
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+      <label>Název zařízení <input type="text" name="nazev" maxlength="60" placeholder="např. notebook" required></label>
+      <button type="submit" class="primary">Přidat přístupový klíč</button>
+      <div class="alert alert-error" role="alert" data-passkey-error hidden></div>
+    </form>
+    <script src="/static/js/passkey.js" defer></script>
+    {% endif %}
+  </section>
+  {% endif %}
   <section class="card">
     <h2>Záloha a pošta</h2>
     <p><a href="/zaloha">Noční záloha</a> · <a href="/posta">Stahování pošty</a> · <a href="/majetek">Majetek</a></p>

@@ -137,6 +137,8 @@ def settings_page(request: Request) -> Response:
         locked_years=storage.locked_years(),
         lockable_years=lockable,
         lock_default=date.today().year - 1,
+        passkey_enabled=request.app.state.passkeys.enabled,
+        passkeys=request.app.state.passkeys.store.all(),
         update_check=request.app.state.settings.update_check,
         update_state=_updates(request).state(),
         **_update_context(request),

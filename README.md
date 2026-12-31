@@ -32,7 +32,8 @@ Self-hosted webová aplikace pro daňovou evidenci OSVČ, která není plátcem 
 - DPH a kontrolní hlášení (je pro neplátce DPH).
 - Evidenci tržeb (EET) sama neprovádí; účtenky vystavené v MOJE eet jen převezme do evidence.
 - Podvojné účetnictví a mzdy.
-- Přístup z internetu. Běží jen v lokální síti.
+- Zabezpečit provoz na internetu bez další přípravy. Výchozí je lokální síť; pro veřejnou
+  adresu je potřeba HTTPS a přístupový klíč, viz [Přístup z internetu](docs/verejny-web.md).
 
 ## Rychlý start
 
@@ -55,6 +56,7 @@ Podrobně: [instalace na server](docs/instalace-server.md) nebo [na vlastní po�
 - [Aplikace v mobilu](docs/mobil.md)
 - [Jak přidat parser další banky](docs/banky.md)
 - [Konfigurace](docs/konfigurace.md)
+- [Přístup z internetu a přístupové klíče](docs/verejny-web.md)
 - [Zálohování a obnova](docs/zalohovani.md)
 - [Aktualizace](docs/aktualizace.md)
 - [Formát CSV souborů](docs/csv-format.md)

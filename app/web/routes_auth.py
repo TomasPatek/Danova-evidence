@@ -23,6 +23,19 @@ def safe_next(target: str | None) -> str:
     return "/"
 
 
+def _page(request: Request, next: str | None, status_code: int = 200, error: str = "") -> Response:
+    passkeys = request.app.state.passkeys
+    return render(
+        request,
+        "prihlaseni.html",
+        status_code=status_code,
+        next=safe_next(next),
+        error=error,
+        passkey_enabled=passkeys.enabled,
+        passkey_required=passkeys.required,
+    )
+
+
 def client_key(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
@@ -33,7 +46,7 @@ def login_form(request: Request, next: str | None = None) -> Response:
         return RedirectResponse("/pruvodce/heslo", status_code=303)
     if is_logged_in(request):
         return RedirectResponse(safe_next(next), status_code=303)
-    return render(request, "prihlaseni.html", next=safe_next(next))
+    return _page(request, next)
 
 
 @router.post("/prihlaseni")
@@ -42,27 +55,21 @@ def login(
     heslo: Annotated[str, Form()] = "",
     next: Annotated[str, Form()] = "/",
 ) -> Response:
+    if request.app.state.passkeys.required:
+        # The password is not even checked, so the answer says nothing about it.
+        log.warning("Password login refused: a passkey is required")
+        return _page(request, next, 403, "Přihlášení heslem je vypnuté. Použijte přístupový klíč.")
     throttle = request.app.state.throttle
     client = client_key(request)
     if throttle.is_blocked(client):
         log.warning("Login blocked by throttling")
-        return render(
-            request,
-            "prihlaseni.html",
-            status_code=429,
-            next=safe_next(next),
-            error="Příliš mnoho neúspěšných pokusů. Zkuste to znovu za 15 minut.",
+        return _page(
+            request, next, 429, "Příliš mnoho neúspěšných pokusů. Zkuste to znovu za 15 minut."
         )
     if not request.app.state.passwords.verify(heslo):
         throttle.record_failure(client)
         log.warning("Failed login attempt")
-        return render(
-            request,
-            "prihlaseni.html",
-            status_code=401,
-            next=safe_next(next),
-            error="Nesprávné heslo.",
-        )
+        return _page(request, next, 401, "Nesprávné heslo.")
     throttle.reset(client)
     log_in(request)
     log.info("User logged in")

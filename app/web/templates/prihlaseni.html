@@ -4,6 +4,19 @@
 <section class="card narrow">
   <h1>Přihlášení</h1>
   {% include "_errors.html" %}
+  {% if passkey_required and passkey_enabled %}
+  <form method="post" action="/prihlaseni" data-passkey="prihlaseni" data-url="/prihlaseni/passkey">
+    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
+    <input type="hidden" name="next" value="{{ next }}">
+    <div class="alert alert-error" role="alert" data-passkey-error hidden></div>
+    <p class="muted">Potvrďte přihlášení otiskem, obličejem nebo PINem zařízení.</p>
+    <button type="submit" class="primary" autofocus>Přihlásit přístupovým klíčem</button>
+    <noscript><p class="warn">Přihlášení přístupovým klíčem vyžaduje zapnutý JavaScript.</p></noscript>
+  </form>
+  <script src="/static/js/passkey.js" defer></script>
+  {% elif passkey_required %}
+  <p class="warn">Přihlášení vyžaduje přístupový klíč, ale v <code>.env</code> chybí <code>PUBLIC_URL</code>. Doplňte ji a spusťte <code>docker compose up -d</code>.</p>
+  {% else %}
   <form method="post" action="/prihlaseni">
     <input type="hidden" name="{{ csrf_field }}" value="{{ csrf_token }}">
     <input type="hidden" name="next" value="{{ next }}">
@@ -12,5 +25,6 @@
     </label>
     <button type="submit" class="primary">Přihlásit</button>
   </form>
+  {% endif %}
 </section>
 {% endblock %}

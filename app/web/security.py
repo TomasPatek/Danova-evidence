@@ -17,7 +17,15 @@ SESSION_CSRF = "csrf"
 CSRF_FIELD = "csrf_token"
 CSRF_HEADER = "x-csrf-token"
 
-PUBLIC_PATHS = frozenset({"/prihlaseni", "/zdravi", "/favicon.ico"})
+PUBLIC_PATHS = frozenset(
+    {
+        "/prihlaseni",
+        "/prihlaseni/passkey",
+        "/prihlaseni/passkey/moznosti",
+        "/zdravi",
+        "/favicon.ico",
+    }
+)
 PUBLIC_PREFIXES = ("/static/", "/branding/")
 SETUP_PATH = "/pruvodce/heslo"
 WIZARD_PREFIX = "/pruvodce"

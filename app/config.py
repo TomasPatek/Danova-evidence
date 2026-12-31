@@ -9,6 +9,7 @@ import tomllib
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import tomli_w
 
@@ -59,6 +60,8 @@ class Settings:
     cookie_secure: bool = False
     session_max_age: int = 12 * 3600
     setup_token: str | None = None
+    # Address the browser uses (https://...); turns passkeys on. Empty = local network only.
+    public_url: str = ""
     log_level: str = "INFO"
     max_upload_bytes: int = 20 * 1024 * 1024
     # Non-secret mail settings, shown in the setup wizard. Passwords stay in env only.
@@ -83,6 +86,12 @@ class Settings:
     update_check: bool = False
 
     def __post_init__(self) -> None:
+        if self.public_url and not _is_origin(self.public_url):
+            raise ConfigError(
+                "PUBLIC_URL v .env musí být adresa bez cesty a začínat https://, např. "
+                f"https://ucty.example.cz (nyní „{self.public_url}“). Opravte .env "
+                "a spusťte docker compose up -d."
+            )
         try:
             parse_time(self.backup_time)
         except ValueError:
@@ -107,6 +116,10 @@ class Settings:
     def auth_path(self) -> Path:
         return self.config_dir / "auth.json"
 
+    @property
+    def passkeys_path(self) -> Path:
+        return self.config_dir / "passkeys.json"
+
     @classmethod
     def from_env(cls) -> Settings:
         config_dir = Path(os.environ.get("CONFIG_DIR", "/config"))
@@ -117,6 +130,7 @@ class Settings:
             cookie_secure=_env_bool("COOKIE_SECURE", False),
             session_max_age=_env_int("SESSION_MAX_AGE", 12 * 3600),
             setup_token=os.environ.get("SETUP_TOKEN") or None,
+            public_url=(os.environ.get("PUBLIC_URL") or "").strip().rstrip("/").lower(),
             log_level=os.environ.get("LOG_LEVEL", "INFO").upper(),
             imap_host=os.environ.get("IMAP_HOST", ""),
             imap_user=os.environ.get("IMAP_USER", ""),
@@ -136,6 +150,14 @@ class Settings:
             smtp_password=os.environ.get("SMTP_PASSWORD", ""),
             update_check=_env_bool("KONTROLA_AKTUALIZACI", True),
         )
+
+
+def _is_origin(value: str) -> bool:
+    """``https://host[:port]``; browsers allow passkeys over http only on localhost."""
+    parts = urlsplit(value)
+    if not parts.hostname or value != f"{parts.scheme}://{parts.netloc}" or "@" in parts.netloc:
+        return False
+    return parts.scheme == "https" or (parts.scheme == "http" and parts.hostname == "localhost")
 
 
 def _smtp_security() -> str:

@@ -29,6 +29,7 @@ Leží vedle `docker-compose.yml`. Do repozitáře nikdy nepatří; vzor je `.en
 | --- | --- |
 | `SECRET_KEY` | Tajný klíč pro přihlašovací cookie. Vygenerujte `openssl rand -base64 48`. Když chybí, aplikace si ho vygeneruje do `config/.secret_key`. |
 | `COOKIE_SECURE` | `false` (výchozí) pro přístup přes `http://` v lokální síti. `true` jen pokud před aplikaci sami postavíte HTTPS. |
+| `PUBLIC_URL` | Veřejná adresa za vlastním HTTPS, např. `https://ucty.example.cz`. Zapne přihlášení přístupovým klíčem, viz [přístup z internetu](verejny-web.md). Prázdné (výchozí) = jen lokální síť a heslo. |
 | `APP_PORT` | Port aplikace na serveru, výchozí `8000`. Ve tvaru `<IP-adresa>:8000` poslouchá jen na dané adrese. |
 | `APP_UID`, `APP_GID` | Uživatel a skupina, pod kterými kontejner běží. Musí vlastnit složky `data` a `config`. |
 | `LOG_LEVEL` | `INFO` (výchozí), `DEBUG` nebo `WARNING`. Na úrovni `INFO` log neobsahuje částky ani jména klientů. |

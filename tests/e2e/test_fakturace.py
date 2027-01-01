@@ -43,10 +43,11 @@ def test_contact_job_invoice_payment(page: Page, demo_url: str) -> None:
     page.get_by_role("button", name="Založit zakázku").click()
     expect(page.get_by_role("heading", name=re.compile("Nová podlaha v dílně"))).to_be_visible()
     job_url = page.url
+    job_id = re.search(r"/zakazky/(Z\d{4}-\d{3})", job_url).group(1)  # type: ignore[union-attr]
 
     # 3. Invoice for the job with a live total.
     page.get_by_role("link", name="Vystavit fakturu").click()
-    expect(page.locator("select[name=zakazka_id]")).to_have_value(re.compile(r"Z\d{4}-004"))
+    expect(page.locator("select[name=zakazka_id]")).to_have_value(job_id)
     page.locator("input[name=popis]").nth(0).fill("Pokládka podlahy")
     page.locator("input[name=mnozstvi]").nth(0).fill("12")
     page.locator("input[name=jednotka]").nth(0).fill("m²")

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import complete_wizard, get_csrf
 
+# Journal entries must not be in the future, so tests use 1 January of this year.
 YEAR = date.today().year
 
 
@@ -89,7 +90,7 @@ def test_annual_overview_and_exports(ready: TestClient) -> None:
             "csrf_token": token(ready),
             "smer": "příjem",
             "ucet": "banka",
-            "datum": f"{YEAR}-01-15",
+            "datum": f"{YEAR}-01-01",
             "castka": "100 000",
             "kategorie": "9",
             "popis": "Tržby",
@@ -117,7 +118,7 @@ def test_locked_year_in_ui(ready: TestClient) -> None:
             "csrf_token": token(ready),
             "smer": "výdaj",
             "ucet": "banka",
-            "datum": f"{YEAR}-02-01",
+            "datum": f"{YEAR}-01-01",
             "castka": "10",
             "kategorie": "19",
             "popis": "Poplatek",
